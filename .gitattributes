@@ -1,0 +1,2 @@
+# Keep LF line endings for Linux build and config files
+* text=auto eol=lf

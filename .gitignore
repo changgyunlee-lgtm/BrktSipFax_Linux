@@ -1,0 +1,29 @@
+# Build artifacts
+*.o
+*.d
+*.a
+*.so
+tfax
+BrktSipFax
+
+# Runtime logs and fax TIFF files
+Log/
+log/
+RcvTif/
+SendTif/
+*.log
+*.tif
+*.tiff
+*.tmp
+ecc.log
+core
+core.*
+
+# Editor / OS files
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db

@@ -1,0 +1,84 @@
+# BrktSipFax_Linux (Rocky Linux 9.x 포팅 및 운영 가이드)
+
+Windows VS2010 프로젝트(`BrktSipFax_windows_20240320`)를 **Rocky Linux 9.x (GCC 11.2 / Brooktrout SR140)** 환경으로 포팅하고, 삼성 SCM Express 연동 및 운영 기능을 추가한 소스입니다.
+
+---
+
+## 1. 주요 포팅 변경 내역
+
+| 항목 | Windows (기존) | Rocky Linux (포팅 후) |
+| :--- | :--- | :--- |
+| **문자 인코딩 / 개행** | CP949 / CRLF | UTF-8 / LF |
+| **스레드** | `_beginthreadex`, `HANDLE`, `CloseHandle` | `pthread_create`, `pthread_t`, `pthread_join` (`g_stPort[nCh].nIdx` 안전 전달) |
+| **동기화** | `CRITICAL_SECTION` | `pthread_mutex_t` (발신 제어 및 로그 파일 동시 쓰기 보호 추가) |
+| **시간 / 대기** | `Sleep()`, `SYSTEMTIME`, `GetLocalTime()`, `_ftime()` | `SleepMs()` (`nanosleep`), `gettimeofday()` + `localtime_r()` (glibc 2.34+ 호환) |
+| **INI 설정 읽기/쓰기** | `GetPrivateProfileInt/String`, `WritePrivateProfileString` | `linux_compat.h`에 POSIX 호환 함수 직접 구현 |
+| **파일 / 디렉토리** | `GetCurrentDirectory`, `CreateDirectory`, `_fsopen`, `\\` | `getcwd`, `mkdir(..., 0755)`, `fopen`, `/` |
+| **시그널** | `SIGBREAK` 포함 | `#ifdef SIGBREAK` 분기 + `SIGPIPE` 무시(`SIG_IGN`) |
+| **설정 파일 경로** | `C:\Program Files (x86)\Brooktrout\config\...` | `/usr/sys/brooktrout/boston/config/btcall.cfg` (`global_param.h`) |
+| **테스트/사용자 설정** | `C:\Brooktrout\Test\TestData.cfg`, `RcvTif` | `./Config/TestData.cfg`, `./Config/UserSetParm.cfg`, `./RcvTif` |
+
+---
+
+## 2. Rocky Linux 추가 구현 및 검증 사항
+
+1. **32비트 빌드 기본 설정 (`Makefile`)**
+   - `/usr/sys/brooktrout/boston/bfv.api/linux/bin/11.2/Bostsrv` 및 `bostlib_mt.so`가 32비트(ELF 32-bit)이므로 `BITS ?= 32`로 기본 설정되어 있습니다.
+   - `lib` 접두사가 없는 `/usr/sys/brooktrout/boston/bfv.api/linux/lib/11.2/bostlib_mt.so`를 직접 링크합니다.
+2. **Multi-GW SIP OPTIONS 상태 감시 (`BrktIpGWStateChkTh`)**
+   - Linux `Bostsrv` 6.18.4에서 `BfvIPCallControlNotify` 호출 시 크래시가 발생하므로, POSIX UDP 소켓(ephemeral port) 기반 `SIP OPTIONS` 헬스 체크로 교체했습니다.
+   - `Config/TestData.cfg`의 `[GATEWAYS]` 섹션에 최대 16개 VoIP 게이트웨이를 등록할 수 있으며, 활성 GW 중 Round-Robin(`SelectActiveGateway()`)으로 자동 선택합니다.
+3. **삼성 SCM Express 발신 연동 (`183 Session Progress` 대응)**
+   - 삼성 SCM Express가 `180 Ringing` 없이 `183 Session Progress`를 전송하므로 `Brkt_FaxMakeCall()`에서 `BfvCallWaitForAlerting()`을 생략하고 `Brkt_WaitFaxCallConnect()`(`BfvCallWaitForComplete()`)로 직행합니다.
+4. **동적 T.30 파라미터 설정 (`Config/UserSetParm.cfg`)**
+   - `BT_CPARM.CFG`는 Windows `configtool.exe`로만 편집 가능한 5,104바이트 바이너리 파일이므로, Linux에서 텍스트로 수정 가능한 `Config/UserSetParm.cfg`를 추가했습니다.
+   - 송신/수신 팩스 호마다 `ApplyUserSetT30Params()` → `Brkt_SetT30ParamEx()`를 통해 `BfvFaxT30Params()`의 7개 전체 항목(`max_width`, `max_length`, `max_resolution`, `max_compression`, `max_speed`, `min_scanline_time`, `nsf_option`)과 `UseEcm`을 동적 적용합니다.
+
+---
+
+## 3. 삼성 SCM Express ↔ SR140 필수 `callctrl.cfg` 설정
+
+- `[module.41/ethernet.1]`
+  - `ip_interface=ens160` *(IP 주소가 아니라 Linux NIC 장치명 지정 필수)*
+- `[host_module.1/rtp]`
+  - `rtp_codec=pcmu` *(단일 코덱만 지정: `pcma` 중복 지정 시 SDP에 `m=audio`가 2개 생성되어 삼성 SCM이 거절함)*
+- `[host_module.1/t38parameters]`
+  - `fax_transport_protocol=t38_first` *(또는 `t38_never`)*
+  - `t38_max_bit_rate=14400`
+  - `t38_fax_version=0`
+  - `media_renegotiate_delay_outbound=500` *(발신 시 SR140이 T.38 Re-INVITE를 주도하도록 필수 설정)*
+
+---
+
+## 4. Rocky Linux에서 빌드하기
+
+```bash
+cd /root/BrktSipFax_Linux
+
+# 32비트 빌드 (기본, Bostsrv 32비트와 일치)
+make clean && make
+```
+
+---
+
+## 5. 실행 전 확인 및 구동 방법
+
+1. **`Bostsrv` 데몬 구동 확인**:
+   ```bash
+   # 드라이버 및 Bostsrv가 실행 중인지 확인
+   pgrep -fl Bostsrv
+
+   # 미실행 시 구동
+   /usr/sys/brooktrout/boston/bfv.api/linux/bin/11.2/Bostsrv \
+     -c /usr/sys/brooktrout/boston/config/btcall.cfg \
+     -f /usr/sys/brooktrout/boston/fw -D
+   ```
+2. **설정 파일 확인**:
+   - `Config/TestData.cfg`: `[INFO]`, `[GATEWAYS]`, `[MAKECALL]`(`FLAG = 1` 설정 시 자동 발신 후 `0` 복원)
+   - `Config/UserSetParm.cfg`: `[T30_PARAMS]` (`Enable = 1`일 때 송수신 채널에 동적 적용)
+3. **프로그램 실행**:
+   ```bash
+   ./tfax
+   ```
+   - 수신된 팩스 파일은 `./RcvTif/`에 저장됩니다.
+   - 로그는 `./Log/YYYYMMDD/` 아래에 채널별(`BrktCh001.log`, `MediaGW.log`)로 기록됩니다.
