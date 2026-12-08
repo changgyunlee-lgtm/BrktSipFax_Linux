@@ -30,9 +30,10 @@ Windows VS2010 프로젝트(`BrktSipFax_windows_20240320`)를 **Rocky Linux 9.x 
    - `Config/TestData.cfg`의 `[GATEWAYS]` 섹션에 최대 16개 VoIP 게이트웨이를 등록할 수 있으며, 활성 GW 중 Round-Robin(`SelectActiveGateway()`)으로 자동 선택합니다.
 3. **삼성 SCM Express 발신 연동 (`183 Session Progress` 대응)**
    - 삼성 SCM Express가 `180 Ringing` 없이 `183 Session Progress`를 전송하므로 `Brkt_FaxMakeCall()`에서 `BfvCallWaitForAlerting()`을 생략하고 `Brkt_WaitFaxCallConnect()`(`BfvCallWaitForComplete()`)로 직행합니다.
-4. **동적 T.30 파라미터 설정 (`Config/UserSetParm.cfg`)**
+4. **동적 T.30 파라미터 및 호별 전송 프로토콜 설정 (`Config/UserSetParm.cfg`)**
    - `BT_CPARM.CFG`는 Windows `configtool.exe`로만 편집 가능한 5,104바이트 바이너리 파일이므로, Linux에서 텍스트로 수정 가능한 `Config/UserSetParm.cfg`를 추가했습니다.
-   - 송신/수신 팩스 호마다 `ApplyUserSetT30Params()` → `Brkt_SetT30ParamEx()`를 통해 `BfvFaxT30Params()`의 7개 전체 항목(`max_width`, `max_length`, `max_resolution`, `max_compression`, `max_speed`, `min_scanline_time`, `nsf_option`)과 `UseEcm`을 동적 적용합니다.
+   - 송신/수신 팩스 호마다 `ApplyUserSetT30Params()` → `Brkt_SetT30ParamEx()`를 통해 `BfvFaxT30Params()`의 7개 전체 항목과 `UseEcm`을 동적 적용합니다.
+   - `FaxTransport` (`DEFAULT`, `RTP_PREFERRED`, `RTP_ONLY`) 설정으로 `per_call_fax_transport_protocol`을 발신(`BfvCallSetup`)·수신(`BfvCallWaitForAccept`) 모두 호 단위로 제어합니다. (`callctrl.cfg`가 `t38_first` 등 T.38 허용 상태여야 전환 가능)
 5. **수신 대기 채널의 안전한 발신 전환 (Glare/충돌 방지)**
    - `dowork()` 진입 시 `Brkt_SetRingDetect(RING_STATIC_ON)`을 1회만 설정하고, `BfvCallWaitForSetup()` 타임아웃을 `500ms`로 단축해 수신 대기 중에도 0.5초 이내에 발신으로 전환합니다.
    - 발신 전환 직전 `Brkt_ClearRingDetect(RING_DETECT_ON_STATIC_OFF)`로 정적 링 감지를 해제하고, `BST_CALL_DETECTED` 또는 `DIAL_CALL_COLLISION` 발생 시 `[MAKECALL] FLAG`를 자동 복원해 발신 요청이 유실되지 않도록 처리합니다.

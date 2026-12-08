@@ -498,14 +498,15 @@ int Brkt_FaxMakeCall(BTLINE* phBTLine, struct args_cc hBrktCCLow, int fFaxTransp
 	hBrktCCLow.calling_party=pszMyNum;
 	hBrktCCLow.calling_party_presentation = ECC_PRES_ALLOWED;
 
-/*
-	if(fFaxTransportProtocol == FAX_TRANSPORT_PROTOCOL_RTP) { //  // Application decides to use G.711
+	if (fFaxTransportProtocol == FAX_TRANSPORT_PROTOCOL_RTP_ONLY) {
+		hBrktCCLow.per_call_fax_transport_protocol = PER_CALL_FAX_TRANSPORT_PROTOCOL_RTP_ONLY;
+	}
+	else if (fFaxTransportProtocol == FAX_TRANSPORT_PROTOCOL_RTP) {
 		hBrktCCLow.per_call_fax_transport_protocol = PER_CALL_FAX_TRANSPORT_PROTOCOL_RTP_PREFERRED;
 	}
 	else {
 		hBrktCCLow.per_call_fax_transport_protocol = PER_CALL_FAX_TRANSPORT_PROTOCOL_DEFAULT;
 	}
-*/
 
 	BfvCallSetup(phBTLine, &hBrktCCLow); // low-level func : args_cc_tel의 조건으로 전화를 건다
 	if (hBrktCCLow.res.status != BT_STATUS_OK) {
@@ -1345,16 +1346,15 @@ int Brkt_AnswerCall(BTLINE* phBTLine, int fFaxTransportProtocol ,int* pnIsdnCaus
 
 	// Wait for Inbound Connect
 	BT_ZERO(hBrktCCLow);
-/*
-	
-	if(fFaxTransportProtocol == FAX_TRANSPORT_PROTOCOL_RTP) { // Application decides to use G.711
-		hBrktCCLow.per_call_fax_transport_protocol = PER_CALL_FAX_TRANSPORT_PROTOCOL_RTP_PREFERRED; // PER_CALL_FAX_TRANSPORT_PROTOCOL_RTP_PREFERRED;
-		printf("PER_CALL_FAX_TRANSPORT_PROTOCOL_RTP_PREFERRED\n");
+	if (fFaxTransportProtocol == FAX_TRANSPORT_PROTOCOL_RTP_ONLY) {
+		hBrktCCLow.per_call_fax_transport_protocol = PER_CALL_FAX_TRANSPORT_PROTOCOL_RTP_ONLY;
+	}
+	else if (fFaxTransportProtocol == FAX_TRANSPORT_PROTOCOL_RTP) {
+		hBrktCCLow.per_call_fax_transport_protocol = PER_CALL_FAX_TRANSPORT_PROTOCOL_RTP_PREFERRED;
 	}
 	else {
 		hBrktCCLow.per_call_fax_transport_protocol = PER_CALL_FAX_TRANSPORT_PROTOCOL_DEFAULT;
 	}
-*/
 	hBrktCCLow.call_protocol_code = CALL_PROTOCOL_FAX;
 	hBrktCCLow.timeout = 1000; 
 	BfvCallWaitForAccept(phBTLine, &hBrktCCLow);

@@ -191,6 +191,7 @@ void* BrktIpGWStateChkTh(void* pParam);
 void LoadGatewaysConfig(void);
 int  SelectActiveGateway(char* pszOutIp, int nIpBufSize, int* pnOutPort);
 void ApplyUserSetT30Params(struct channel* pline, int* pnOutEcmUseYN);
+int  GetUserSetFaxTransport(int nCh);
 
 static void RestoreMakeCallFlag(int nCh, const char* pszCaller);
 
@@ -540,6 +541,30 @@ void ApplyUserSetT30Params(struct channel* pline, int* pnOutEcmUseYN)
 			nBitRateVal, szMod, szComp, nScanTimeVal, nIafBitRate, nTxLevel, nRxLevel, nUseEcm);
 		printandlog(nCh, pszFuncName, BRKT_FAX_APICALL, str);
 	}
+}
+
+// Config/UserSetParm.cfg에서 호별 팩스 전송 프로토콜(DEFAULT / RTP_PREFERRED / RTP_ONLY)을 읽는다.
+int GetUserSetFaxTransport(int nCh)
+{
+	char str[MAX_STRING_SIZE];
+	char szTransport[32];
+	char* pszFuncName = "GetUserSetFaxTransport";
+	int nMode = FAX_TRANSPORT_PROTOCOL_DEFAULT;
+
+	GetPrivateProfileString("T30_PARAMS", "FaxTransport", "DEFAULT", szTransport, sizeof(szTransport), g_pszUserSetParmCfg);
+	if (strcasecmp(szTransport, "RTP_ONLY") == 0) {
+		nMode = FAX_TRANSPORT_PROTOCOL_RTP_ONLY;
+	}
+	else if (strcasecmp(szTransport, "RTP_PREFERRED") == 0 || strcasecmp(szTransport, "RTP") == 0) {
+		nMode = FAX_TRANSPORT_PROTOCOL_RTP;
+	}
+	else {
+		nMode = FAX_TRANSPORT_PROTOCOL_DEFAULT;
+	}
+
+	sprintf(str, "UserSetParm.cfg FaxTransport=(%s) -> mode=(%d)", szTransport, nMode);
+	printandlog(nCh, pszFuncName, BRKT_FAX_MISC, str);
+	return nMode;
 }
 
 // 등록된 여러 단독 VoIP Gateway의 상태를 SIP OPTIONS로 주기적으로 확인한다.
@@ -1777,7 +1802,7 @@ int Process_OutBoundFax(struct channel* pline,
 
 	nCh = pline->nIdx;
 
-	int fFaxTrasportProtocol = FAX_TRANSPORT_PROTOCOL_RTP;
+	int fFaxTrasportProtocol = GetUserSetFaxTransport(nCh);
 	int nWaitAlertTimeOut = 30;
 	memset(szErrMsg, 0x00, sizeof(szErrMsg));
 	nRet = Brkt_FaxMakeCall(pline->phBTLine, pline->hBrktCCLow, fFaxTrasportProtocol, pszMyTelNum, pszDestNum, nWaitAlertTimeOut, &nIsdnCause, &nSipCause, &nBrktErrCode, szErrMsg);
@@ -1983,7 +2008,7 @@ int Process_InBoundFax(struct channel * pline, char* pszDnis, char* pszANI)
 		return(RCVFAX_ERROR);
 	}
 //////////////////////////////////////////////////////
-	int fFaxTransportProtocol = FAX_TRANSPORT_PROTOCOL_DEFAULT;
+	int fFaxTransportProtocol = GetUserSetFaxTransport(nCh);
 	memset(szErrMsg, 0x00, sizeof(szErrMsg));
 
 	sprintf(str, "Brkt_AnswerCall() { fFaxTransportProtocol=(%d) }", fFaxTransportProtocol);

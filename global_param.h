@@ -92,8 +92,9 @@ enum {
 #define BTCALL_CFG      "/usr/sys/brooktrout/boston/config/btcall.cfg"
 #define CALLCONTROL_CFG "/usr/sys/brooktrout/boston/config/callctrl.cfg"
 
-#define FAX_TRANSPORT_PROTOCOL_DEFAULT 0
-#define FAX_TRANSPORT_PROTOCOL_RTP 1
+#define FAX_TRANSPORT_PROTOCOL_DEFAULT   0
+#define FAX_TRANSPORT_PROTOCOL_RTP       1
+#define FAX_TRANSPORT_PROTOCOL_RTP_ONLY  2
 
 enum {
 	SIP_GW_DEVICE = -2,
