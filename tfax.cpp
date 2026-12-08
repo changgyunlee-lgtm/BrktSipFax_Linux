@@ -192,6 +192,8 @@ void LoadGatewaysConfig(void);
 int  SelectActiveGateway(char* pszOutIp, int nIpBufSize, int* pnOutPort);
 void ApplyUserSetT30Params(struct channel* pline, int* pnOutEcmUseYN);
 
+static void RestoreMakeCallFlag(int nCh, const char* pszCaller);
+
 void dowork(struct channel* pline);
 
 void stop_handler(int signum);
@@ -758,6 +760,23 @@ void Process_InCall_Info(CALL_RES *call_res, char* pszAni, char* pszDnis)
 }
 
 
+// Glare(동시 착/발신 충돌) 발생 시 발신 요청 FLAG를 1 복원하여 재시도할 수 있게 한다.
+static void RestoreMakeCallFlag(int nCh, const char* pszCaller)
+{
+	char str[MAX_STRING_SIZE];
+	char szFlag[16];
+
+	pthread_mutex_lock(&g_csForOutDial);
+	int nCurFlag = GetPrivateProfileInt("MAKECALL", "FLAG", 0, g_pszDir);
+	nCurFlag++;
+	snprintf(szFlag, sizeof(szFlag), "%d", nCurFlag);
+	WritePrivateProfileString("MAKECALL", "FLAG", szFlag, g_pszDir);
+	pthread_mutex_unlock(&g_csForOutDial);
+
+	sprintf(str, "RestoreMakeCallFlag() -> MAKECALL FLAG=(%s)", szFlag);
+	printandlog(nCh, (char*)pszCaller, USER_INFO, str);
+}
+
 void dowork(struct channel* pline)
 {
 	if(!pline) {
@@ -825,7 +844,7 @@ void dowork(struct channel* pline)
 
 	int nWaitAlertTimeOut = 30;
 
-	int nWaitRingTimeOut = 10000;
+	int nWaitRingTimeOut = 500; // 수신 대기 중 500ms 주기로 발신 요청 확인
 
 	int nThisCallType;
 
@@ -885,6 +904,16 @@ void dowork(struct channel* pline)
 	int nCurPage;
 
 	
+	// 수신 대기 루프 진입 전 정적 링 감지(RING_STATIC_ON) 1회 설정
+	memset(szErrMsg, 0x00, sizeof(szErrMsg));
+	nRet = Brkt_SetRingDetect(pline->phBTLine, pline->hBrktCCLow, &nBrktErrCode, szErrMsg);
+	if(nRet < 0) {
+		sprintf(str, "Brkt_SetRingDetect() Err { nBrktErrCode=(%d), szErrMsg=(%s) }", nBrktErrCode, szErrMsg);
+		printandlog(nCh, pszFuncName, BRKT_FAX_APIERR, str);
+		SleepMs(1000);
+		return;
+	}
+
 	nWaitCallFlag = 0;
 	for(;;)
 	{
@@ -912,9 +941,26 @@ void dowork(struct channel* pline)
 
 		if(pline->nMakecallActive == 1) {
 			pline->nMakecallActive = 0;
-			nThisCallType = FAX_DIR_OUT;
-			printandlog(nCh, pszFuncName, USER_INFO, "Fax_Dir_Out");
-			break;
+
+			// 발신 전환 직전 정적 링 감지 해제 및 착신 충돌(Glare) 재확인
+			memset(szErrMsg, 0x00, sizeof(szErrMsg));
+			if (Brkt_ClearRingDetect(pline->phBTLine, pline->hBrktCCLow, &nBrktErrCode, szErrMsg) < 0) {
+				sprintf(str, "Brkt_ClearRingDetect() Warn { nBrktErrCode=(%d), szErrMsg=(%s) }", nBrktErrCode, szErrMsg);
+				printandlog(nCh, pszFuncName, BRKT_SIP_MISC, str);
+			}
+
+			Brkt_GetCallState(pline->phBTLine, pline->hBrktCCLow, &nCallState, szCallStateStr, szCallStateErrMsg);
+			if (nCallState == BST_CALL_DETECTED) {
+				sprintf(str, "Glare detected before outbound dial (state=%s) -> prioritize inbound & restore MAKECALL", szCallStateStr);
+				printandlog(nCh, pszFuncName, BRKT_SIP_MISC, str);
+				RestoreMakeCallFlag(nCh, pszFuncName);
+				// 아래 Brkt_WaitCall()에서 수신 호를 즉시 처리한다.
+			}
+			else {
+				nThisCallType = FAX_DIR_OUT;
+				printandlog(nCh, pszFuncName, USER_INFO, "Fax_Dir_Out");
+				break;
+			}
 		}
 			
 		
@@ -1741,6 +1787,12 @@ int Process_OutBoundFax(struct channel* pline,
 
 		sprintf(str, "\t { nIsdnCause=(%d : %s), nSipCause=(%d) }", nIsdnCause, Brkt_PrintPRICauseVaule(nIsdnCause),  nSipCause );
 		printandlog(nCh, pszFuncName, BRKT_FAX_MISC, str);
+
+		if (nBrktErrCode == DIAL_CALL_COLLISION) {
+			sprintf(str, "Brkt_FaxMakeCall() DIAL_CALL_COLLISION (%d) detected -> restore MAKECALL FLAG for retry", DIAL_CALL_COLLISION);
+			printandlog(nCh, pszFuncName, BRKT_SIP_MISC, str);
+			RestoreMakeCallFlag(nCh, pszFuncName);
+		}
 		return(SENDFAX_ERROR);
 	}
 	sprintf(str, "Brkt_FaxMakeCall() { pszMyTelNum=(%s), pszDestNum=(%s), nWaitAlertTimeOut=(%d) }", pszMyTelNum, pszDestNum, nWaitAlertTimeOut);

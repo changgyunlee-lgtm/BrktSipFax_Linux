@@ -411,6 +411,23 @@ int Brkt_SetRingDetect(BTLINE* phBTLine, struct args_cc hBrktCCLow, int* pnBrktE
 	return (0);
 }
 
+// 발신 전환 시 정적 링 감지(RING_STATIC_ON)를 해제한다.
+int Brkt_ClearRingDetect(BTLINE* phBTLine, struct args_cc hBrktCCLow, int* pnBrktErrCode, char* pszErrMsg)
+{
+	BTERR bterr;
+
+	BT_ZERO(hBrktCCLow);
+	hBrktCCLow.mode = RING_DETECT_ON_STATIC_OFF;
+	BfvCallRingDetect(phBTLine, &hBrktCCLow);
+	if (hBrktCCLow.res.status != BT_STATUS_OK) {
+		*pnBrktErrCode = hBrktCCLow.res.status;
+		BfvErrorMessage(phBTLine, &hBrktCCLow.res, &bterr);
+		sprintf (pszErrMsg, "BfvCallRingDetect(OFF) { BfvErrorMessage=(%s, %s) }", bterr.short_msg, bterr.long_msg);
+		return (-1);
+	}
+	return (0);
+}
+
 
 
 
@@ -1277,19 +1294,8 @@ void Brkt_TiffFileClose(struct args_tiff hBrktTif, TFILE* pFile)
 ****************************************************************/
 int Brkt_WaitCall(BTLINE* phBTLine, struct args_cc hBrktCCLow, int nWaitRingTimeOut, char* pszAni, char* pszDnis, char* pszSipCallId, char* pszErrMsg)
 {
-	// struct args_cc hBrktCCLow;
-	char szErrMsg[128];
-	int nBrktErrCode; 
-	int nRet;
-
-	// ring 감지 설정
-	nRet = Brkt_SetRingDetect(phBTLine, hBrktCCLow, &nBrktErrCode, szErrMsg);
-	if(nRet < 0) {
-		sprintf(pszErrMsg, "Brkt_SetRingDetect() Err { nBrktErrCode=(%d), szErrMsg=(%s) }", nBrktErrCode, szErrMsg );
-		return(WAITCALL_ERR);
-	}
-
-	// sip invite를 ringout동안 기다린다.
+	// sip invite를 nWaitRingTimeOut(ms) 동안 기다린다.
+	// (Brkt_SetRingDetect(RING_STATIC_ON)은 대기 루프 진입 전 1회만 호출)
 	BT_ZERO(hBrktCCLow);
 	hBrktCCLow.timeout = nWaitRingTimeOut;
 	BfvCallWaitForSetup(phBTLine, &hBrktCCLow);

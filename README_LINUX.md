@@ -33,6 +33,9 @@ Windows VS2010 프로젝트(`BrktSipFax_windows_20240320`)를 **Rocky Linux 9.x 
 4. **동적 T.30 파라미터 설정 (`Config/UserSetParm.cfg`)**
    - `BT_CPARM.CFG`는 Windows `configtool.exe`로만 편집 가능한 5,104바이트 바이너리 파일이므로, Linux에서 텍스트로 수정 가능한 `Config/UserSetParm.cfg`를 추가했습니다.
    - 송신/수신 팩스 호마다 `ApplyUserSetT30Params()` → `Brkt_SetT30ParamEx()`를 통해 `BfvFaxT30Params()`의 7개 전체 항목(`max_width`, `max_length`, `max_resolution`, `max_compression`, `max_speed`, `min_scanline_time`, `nsf_option`)과 `UseEcm`을 동적 적용합니다.
+5. **수신 대기 채널의 안전한 발신 전환 (Glare/충돌 방지)**
+   - `dowork()` 진입 시 `Brkt_SetRingDetect(RING_STATIC_ON)`을 1회만 설정하고, `BfvCallWaitForSetup()` 타임아웃을 `500ms`로 단축해 수신 대기 중에도 0.5초 이내에 발신으로 전환합니다.
+   - 발신 전환 직전 `Brkt_ClearRingDetect(RING_DETECT_ON_STATIC_OFF)`로 정적 링 감지를 해제하고, `BST_CALL_DETECTED` 또는 `DIAL_CALL_COLLISION` 발생 시 `[MAKECALL] FLAG`를 자동 복원해 발신 요청이 유실되지 않도록 처리합니다.
 
 ---
 

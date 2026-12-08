@@ -26,6 +26,7 @@ int Brkt_FaxMakeCall(BTLINE* phBTLine, struct args_cc hBrktCCLow, int fFaxTransp
 int Brkt_WaitFaxCallConnect(BTLINE* phBTLine, struct args_cc hBrktCCLow, int nWaitFaxConnectTimeOut, int* pnBrktErrCode, char* pszErrMsg);
 int Brkt_GetCallpLastData(BTLINE* phBTLine, struct args_telephone hBrktTel, char* pszCpOther );
 int Brkt_SetRingDetect(BTLINE* phBTLine, struct args_cc hBrktCCLow, int* pnBrktErrCode, char* pszErrMsg);
+int Brkt_ClearRingDetect(BTLINE* phBTLine, struct args_cc hBrktCCLow, int* pnBrktErrCode, char* pszErrMsg);
 void Brkt_CloseFaxDevice(BTLINE* phBTLine, struct args_line_admin hBrktLineAdmin);
 TFILE*  Brkt_OpenTiff(struct args_tiff hBrktTif, char* pszTifImgName, int nReadOrWrite,  char* pszErrMsg);
 void Brkt_TiffFileClose(struct args_tiff hBrktTif, TFILE* pFile);
