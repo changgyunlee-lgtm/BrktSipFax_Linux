@@ -1,7 +1,7 @@
 # Brooktrout SR140 SIP Fax Makefile for Rocky Linux 9.x
 # Usage:
-#   make              (64-bit build, default)
-#   make BITS=32      (32-bit build)
+#   make              (32-bit hardened build, default - matches 32-bit Bostsrv)
+#   make BITS=64      (64-bit hardened build)
 #   make clean
 
 CXX       ?= g++
@@ -30,11 +30,13 @@ else
 endif
 
 CXXFLAGS   = $(ARCH_FLAGS) -g -O2 \
-             -DLINUX -DBFAX_THREADS -D_REENTRANT \
-             -Wall -Wno-write-strings -Wno-unused-variable -Wno-unused-but-set-variable -Wno-format \
+             -DLINUX -DBFAX_THREADS -D_REENTRANT -D_FORTIFY_SOURCE=2 \
+             -fstack-protector-strong \
+             -Wall -Wformat -Wformat-security -Wno-write-strings -Wno-unused-variable -Wno-unused-but-set-variable \
              $(INCLUDES)
 
 LDFLAGS    = $(ARCH_FLAGS) \
+             -Wl,-z,relro,-z,now \
              -L$(LIB_DIR) -L$(SYS_LIBDIR) \
              -Wl,-rpath,$(LIB_DIR)
 

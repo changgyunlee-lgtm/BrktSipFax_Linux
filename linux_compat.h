@@ -12,10 +12,40 @@
 #include <sys/types.h>
 #include <pthread.h>
 #include <errno.h>
+#include <signal.h>
+#include <limits.h>
 
 #ifndef INT8
 typedef signed char INT8;
 #endif
+
+/* Safe null-terminated string copy */
+static inline void safe_strcpy(char* dst, size_t dst_size, const char* src)
+{
+	if (!dst || dst_size == 0) {
+		return;
+	}
+	if (!src) {
+		dst[0] = '\0';
+		return;
+	}
+	snprintf(dst, dst_size, "%s", src);
+}
+
+/* Safe null-terminated string append */
+static inline void safe_strcat(char* dst, size_t dst_size, const char* src)
+{
+	size_t cur_len;
+	if (!dst || dst_size == 0 || !src) {
+		return;
+	}
+	cur_len = strnlen(dst, dst_size);
+	if (cur_len >= dst_size - 1) {
+		dst[dst_size - 1] = '\0';
+		return;
+	}
+	snprintf(dst + cur_len, dst_size - cur_len, "%s", src);
+}
 
 /* Millisecond sleep compatible with Windows Sleep(ms) */
 static inline void SleepMs(unsigned int ms)
@@ -118,9 +148,16 @@ static inline int GetPrivateProfileInt(
 {
 	char buf[128];
 	char def_buf[64];
+	char* endptr = NULL;
+	long val;
 	snprintf(def_buf, sizeof(def_buf), "%d", nDefault);
 	GetPrivateProfileString(lpAppName, lpKeyName, def_buf, buf, sizeof(buf), lpFileName);
-	return atoi(buf);
+	errno = 0;
+	val = strtol(buf, &endptr, 10);
+	if (endptr == buf || errno == ERANGE || val < INT_MIN || val > INT_MAX) {
+		return nDefault;
+	}
+	return (int)val;
 }
 
 /* POSIX replacement for Windows WritePrivateProfileString */
@@ -144,7 +181,7 @@ static inline int WritePrivateProfileString(
 		return 0;
 	}
 
-	snprintf(tmp_path, sizeof(tmp_path), "%s.tmp", lpFileName);
+	snprintf(tmp_path, sizeof(tmp_path), "%s.tmp.%ld", lpFileName, (long)getpid());
 	snprintf(section, sizeof(section), "[%s]", lpAppName);
 
 	fp = fopen(lpFileName, "r");
@@ -197,7 +234,10 @@ static inline int WritePrivateProfileString(
 		fprintf(tmp_fp, "%s = %s\n", lpKeyName, lpString);
 	}
 
-	fclose(tmp_fp);
+	if (ferror(tmp_fp) || fclose(tmp_fp) != 0) {
+		unlink(tmp_path);
+		return 0;
+	}
 	if (rename(tmp_path, lpFileName) != 0) {
 		unlink(tmp_path);
 		return 0;

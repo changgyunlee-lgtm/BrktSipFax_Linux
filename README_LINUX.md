@@ -37,6 +37,11 @@ Windows VS2010 프로젝트(`BrktSipFax_windows_20240320`)를 **Rocky Linux 9.x 
 5. **수신 대기 채널의 안전한 발신 전환 (Glare/충돌 방지)**
    - `dowork()` 진입 시 `Brkt_SetRingDetect(RING_STATIC_ON)`을 1회만 설정하고, `BfvCallWaitForSetup()` 타임아웃을 `500ms`로 단축해 수신 대기 중에도 0.5초 이내에 발신으로 전환합니다.
    - 발신 전환 직전 `Brkt_ClearRingDetect(RING_DETECT_ON_STATIC_OFF)`로 정적 링 감지를 해제하고, `BST_CALL_DETECTED` 또는 `DIAL_CALL_COLLISION` 발생 시 `[MAKECALL] FLAG`를 자동 복원해 발신 요청이 유실되지 않도록 처리합니다.
+6. **C/C++ 보안 및 안전성 강화 (Hardening)**
+   - `BrktFaxApi.cpp`, `tfax.cpp` 전체의 `sprintf`/`strcpy`/`strcat`을 경계 검사 기반 `snprintf`/`safe_strcpy`/`safe_strcat` 및 NULL 포인터 가드로 전면 교체했습니다.
+   - `BrktIpFaxTh`의 `sprintf("BfvLineAttach: %s", ...)` 버퍼 누락 크래시 버그를 수정하고, `szErrMsg`/`szFaxHangup` 버퍼 크기를 `MAX_SIZE_256`으로 통일했습니다.
+   - `volatile sig_atomic_t g_interrupted`, async-signal-safe `stop_handler()`, `pthread_cancel` 제거(mutex 데드락 방지), `printandlog()` 인덱스 범위 검증을 적용했습니다.
+   - `Makefile`에 `-D_FORTIFY_SOURCE=2`, `-fstack-protector-strong`, `-Wformat -Wformat-security`, `-Wl,-z,relro,-z,now` 컴파일/링크 보안 옵션을 활성화했습니다.
 
 ---
 

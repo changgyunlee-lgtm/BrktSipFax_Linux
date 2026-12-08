@@ -57,7 +57,7 @@ extern "C"
 
 
 
-int g_interrupted;
+volatile sig_atomic_t g_interrupted = NO;
 
 typedef int BOOL;
 
@@ -241,7 +241,7 @@ int main(void)
 		snprintf(g_stPort[nCh].szFaxDevName, MAX_STRING_SIZE-1, "BrktCh%03d", nCh+1);
 	}
 
-	sprintf(str, "\n\n\n!!!! Brkt SR140 IP Fax Start !!!!\n\n");
+	snprintf(str, sizeof(str), "\n\n\n!!!! Brkt SR140 IP Fax Start !!!!\n\n");
 	printandlog(ALL_DEVICES, pszFuncName, USER_INFO, str);
 
 #if(USE_BRKT_DEBUG == 1)
@@ -257,12 +257,12 @@ int main(void)
 
 #if(USE_OPTIONS_PING == 1)
 	if (pthread_create(&g_hIPGwStateChkThread, NULL, BrktIpGWStateChkTh, NULL) != 0) {
-		sprintf(str, "BrktIpGWStateChkTh() pthread_create failed");
+		snprintf(str, sizeof(str), "BrktIpGWStateChkTh() pthread_create failed");
 		printandlog(ALL_DEVICES, pszFuncName, BRKT_SIP_APIERR, str);
 	}
 	else {
 		g_bIPGwStateChkThreadStarted = 1;
-		sprintf(str, "BrktIpGWStateChkTh() { g_hIPGwStateChkThread=(0x%lx) }", (unsigned long)g_hIPGwStateChkThread);
+		snprintf(str, sizeof(str), "BrktIpGWStateChkTh() { g_hIPGwStateChkThread=(0x%lx) }", (unsigned long)g_hIPGwStateChkThread);
 		printandlog(ALL_DEVICES, pszFuncName, BRKT_SIP_APICALL, str);
 	}
 #endif
@@ -271,12 +271,12 @@ int main(void)
 	{
 		if (pthread_create(&hFaxThread[nCh], NULL, BrktIpFaxTh, (void*)&g_stPort[nCh].nIdx) == 0) {
 			g_bFaxThreadStarted[nCh] = 1;
-			sprintf(str, "BrktIpFaxTh() { hFaxThread=(0x%lx) }", (unsigned long)hFaxThread[nCh]);
+			snprintf(str, sizeof(str), "BrktIpFaxTh() { hFaxThread=(0x%lx) }", (unsigned long)hFaxThread[nCh]);
 			printandlog(nCh, pszFuncName, USER_INFO, str);
 			SleepMs(200);
 		}
 		else {
-			sprintf(str, "BrktIpFaxTh() Err (nCh = %d)", nCh);
+			snprintf(str, sizeof(str), "BrktIpFaxTh() Err (nCh = %d)", nCh);
 			printandlog(nCh, pszFuncName, USER_INFO, str);
 			exit(0);
 		}
@@ -297,7 +297,7 @@ int main(void)
 	{
 		if (g_stPort[nCh].phBTLine != NULL) {
 			Brkt_CloseFaxDevice(g_stPort[nCh].phBTLine, g_stPort[nCh].hBrktLineAdmin);
-			sprintf(str, "Brkt_CloseFaxDevice(), { phBTLine=(%p) }", (void*)g_stPort[nCh].phBTLine);
+			snprintf(str, sizeof(str), "Brkt_CloseFaxDevice(), { phBTLine=(%p) }", (void*)g_stPort[nCh].phBTLine);
 			printandlog(nCh, pszFuncName, BRKT_FAX_APICALL, str);
 		}
 	}
@@ -306,16 +306,17 @@ int main(void)
 
 #if(USE_OPTIONS_PING == 1)
 	if (g_bIPGwStateChkThreadStarted) {
-		pthread_cancel(g_hIPGwStateChkThread);
+		// BrktIpGWStateChkTh는 g_interrupted == YES 감지 시 정상 종료하므로
+		// mutex 데드락을 유발할 수 있는 pthread_cancel 대신 안전하게 join한다.
 		pthread_join(g_hIPGwStateChkThread, NULL);
-		sprintf(str, "pthread_join() { g_hIPGwStateChkThread=(0x%lx) }", (unsigned long)g_hIPGwStateChkThread);
+		snprintf(str, sizeof(str), "pthread_join() { g_hIPGwStateChkThread=(0x%lx) }", (unsigned long)g_hIPGwStateChkThread);
 		printandlog(SIP_GW_DEVICE, pszFuncName, USER_INFO, str);
 		SleepMs(100);
 	}
 
 	if (g_pAudioCodesGWBTLine != NULL) {
 		BfvSessionDetach(g_pAudioCodesGWBTLine, &g_hBrktAudioCodesGWAdmin);
-		sprintf(str, "BfvSessionDetach() { g_pAudioCodesGWBTLine=(%p) }", (void*)g_pAudioCodesGWBTLine);
+		snprintf(str, sizeof(str), "BfvSessionDetach() { g_pAudioCodesGWBTLine=(%p) }", (void*)g_pAudioCodesGWBTLine);
 		printandlog(SIP_GW_DEVICE, pszFuncName, USER_INFO, str);
 	}
 #endif
@@ -324,7 +325,7 @@ int main(void)
 	{
 		if (g_bFaxThreadStarted[nCh]) {
 			pthread_join(hFaxThread[nCh], NULL);
-			sprintf(str, "pthread_join() { hFaxThread=(0x%lx) }", (unsigned long)hFaxThread[nCh]);
+			snprintf(str, sizeof(str), "pthread_join() { hFaxThread=(0x%lx) }", (unsigned long)hFaxThread[nCh]);
 			printandlog(nCh, pszFuncName, USER_INFO, str);
 		}
 	}
@@ -338,10 +339,10 @@ int main(void)
 
 
 
-// HELPER METHODS
+// HELPER METHODS (async-signal-safe)
 void stop_handler(int signum)
 {
-	printf("stop_handler() Detect { signum=(%d) } \n", signum);
+	(void)signum;
 	g_interrupted = YES;
 }
 
@@ -384,7 +385,7 @@ void LoadGatewaysConfig(void)
 		strncpy(pGw->szIp, szVal, sizeof(pGw->szIp) - 1);
 		pGw->szIp[sizeof(pGw->szIp) - 1] = '\0';
 
-		sprintf(str, "Loaded GW[%d]: %s:%d", g_nGatewayCount, pGw->szIp, pGw->nPort);
+		snprintf(str, sizeof(str), "Loaded GW[%d]: %s:%d", g_nGatewayCount, pGw->szIp, pGw->nPort);
 		printandlog(SIP_GW_DEVICE, pszFuncName, USER_INFO, str);
 		g_nGatewayCount++;
 	}
@@ -407,10 +408,10 @@ void LoadGatewaysConfig(void)
 				if (pGw->nPort <= 0) pGw->nPort = 5060;
 			}
 		} else {
-			strcpy(pGw->szIp, "192.168.0.33");
+			safe_strcpy(pGw->szIp, sizeof(pGw->szIp), "192.168.0.33");
 		}
 		g_nGatewayCount = 1;
-		sprintf(str, "Fallback GW[0]: %s:%d", pGw->szIp, pGw->nPort);
+		snprintf(str, sizeof(str), "Fallback GW[0]: %s:%d", pGw->szIp, pGw->nPort);
 		printandlog(SIP_GW_DEVICE, pszFuncName, USER_INFO, str);
 	}
 
@@ -510,7 +511,7 @@ void ApplyUserSetT30Params(struct channel* pline, int* pnOutEcmUseYN)
 	}
 
 	if (!nEnable) {
-		sprintf(str, "UserSetParm.cfg T30_PARAMS disabled (Enable=0), UseEcm=(%d)", nUseEcm);
+		snprintf(str, sizeof(str), "UserSetParm.cfg T30_PARAMS disabled (Enable=0), UseEcm=(%d)", nUseEcm);
 		printandlog(nCh, pszFuncName, BRKT_FAX_MISC, str);
 		return;
 	}
@@ -534,10 +535,10 @@ void ApplyUserSetT30Params(struct channel* pline, int* pnOutEcmUseYN)
 	int nRet = Brkt_SetT30ParamEx(pline->phBTLine, pline->hBrktT30,
 		uBitRate, uMod, uComp, uScanTime, (unsigned)nIafBitRate, nTxLevel, nRxLevel, szErrMsg);
 	if (nRet < 0) {
-		sprintf(str, "Brkt_SetT30ParamEx() Err { szErrMsg=(%s) }", szErrMsg);
+		snprintf(str, sizeof(str), "Brkt_SetT30ParamEx() Err { szErrMsg=(%s) }", szErrMsg);
 		printandlog(nCh, pszFuncName, BRKT_FAX_APIERR, str);
 	} else {
-		sprintf(str, "UserSetParm.cfg Applied { BitRate=(%d), Mod=(%s), Comp=(%s), ScanTime=(%dms), IafRate=(%d), Tx=(%d), Rx=(%d), UseEcm=(%d) }",
+		snprintf(str, sizeof(str), "UserSetParm.cfg Applied { BitRate=(%d), Mod=(%s), Comp=(%s), ScanTime=(%dms), IafRate=(%d), Tx=(%d), Rx=(%d), UseEcm=(%d) }",
 			nBitRateVal, szMod, szComp, nScanTimeVal, nIafBitRate, nTxLevel, nRxLevel, nUseEcm);
 		printandlog(nCh, pszFuncName, BRKT_FAX_APICALL, str);
 	}
@@ -562,7 +563,7 @@ int GetUserSetFaxTransport(int nCh)
 		nMode = FAX_TRANSPORT_PROTOCOL_DEFAULT;
 	}
 
-	sprintf(str, "UserSetParm.cfg FaxTransport=(%s) -> mode=(%d)", szTransport, nMode);
+	snprintf(str, sizeof(str), "UserSetParm.cfg FaxTransport=(%s) -> mode=(%d)", szTransport, nMode);
 	printandlog(nCh, pszFuncName, BRKT_FAX_MISC, str);
 	return nMode;
 }
@@ -588,7 +589,7 @@ void* BrktIpGWStateChkTh(void* pParam)
 
 	int sock = socket(AF_INET, SOCK_DGRAM, 0);
 	if (sock < 0) {
-		sprintf(str, "OPTIONS socket() failed: errno=(%d)", errno);
+		snprintf(str, sizeof(str), "OPTIONS socket() failed: errno=(%d)", errno);
 		printandlog(SIP_GW_DEVICE, pszFuncName, BRKT_SIP_APIERR, str);
 		return NULL;
 	}
@@ -611,7 +612,7 @@ void* BrktIpGWStateChkTh(void* pParam)
 	getsockname(sock, (struct sockaddr*)&local_addr, &local_len);
 	int nLocalPort = ntohs(local_addr.sin_port);
 
-	sprintf(str, "Multi-GW SIP OPTIONS Monitor Start { GwCount=(%d), Local=(%s:%d), Interval=(%dsec) }",
+	snprintf(str, sizeof(str), "Multi-GW SIP OPTIONS Monitor Start { GwCount=(%d), Local=(%s:%d), Interval=(%dsec) }",
 		g_nGatewayCount, szLocalIp, nLocalPort, g_nPingIntervalSec);
 	printandlog(SIP_GW_DEVICE, pszFuncName, BRKT_SIP_APICALL, str);
 
@@ -689,7 +690,7 @@ void* BrktIpGWStateChkTh(void* pParam)
 			pthread_mutex_unlock(&g_csForGwList);
 
 			if (bStatusChanged) {
-				sprintf(str, "Gateway[%d] (%s:%d) { Status=(%d), Sip Response=(%d), Status Desc=(%s) }",
+				snprintf(str, sizeof(str), "Gateway[%d] (%s:%d) { Status=(%d), Sip Response=(%d), Status Desc=(%s) }",
 					i, szGwIp, nGwPort, nCurStatus, nSipRespCode,
 					nCurStatus ? "UP (IP_CC_GATEWAY_STATUS_UP)" : "DOWN (TIMEOUT)");
 				printandlog(SIP_GW_DEVICE, pszFuncName, nCurStatus ? BRKT_FAX_APICALL : BRKT_SIP_APIERR, str);
@@ -730,12 +731,12 @@ void* BrktIpFaxTh(void* pParam)
 	pline->phBTLine = Brkt_OpenFaxDevice(nIdx, pline->hBrktLineAdmin);
 	if ( pline->phBTLine == NULL ) {
 		BfvErrorMessage(pline->phBTLine, &pline->hBrktLineAdmin.res,&bterr);
-		sprintf ("BfvLineAttach: %s", bterr.long_msg);
+		snprintf(str, sizeof(str), "BfvLineAttach: %s", bterr.long_msg);
 		printandlog(nIdx, pszFuncName, USER_INFO, str);
 		exit(1);
 	}
 
-	sprintf (str, "Brkt_OpenFaxDevice(), { phBTLine=(0x%x) }", pline->phBTLine);
+	snprintf(str, sizeof(str), "Brkt_OpenFaxDevice(), { phBTLine=(%p) }", (void*)pline->phBTLine);
 	printandlog(nIdx, pszFuncName, BRKT_FAX_APICALL, str);
 
 	// MediaGW와의 상태를 확인하기 위한 콜백 등록
@@ -764,14 +765,14 @@ void Process_InCall_Info(CALL_RES *call_res, char* pszAni, char* pszDnis)
 {
 	if (strlen(call_res->called_party_number)) {
 		printf("Called party number: \"%s\"\n", call_res->called_party_number);
-		strcpy(pszDnis, call_res->called_party_number);
+		safe_strcpy(pszDnis, MAX_DID, call_res->called_party_number);
 	}
 	if (strlen(call_res->called_party_subaddress))
 		printf("Called party subaddress: \"%s\"\n",
 		call_res->called_party_subaddress);
 	if (strlen(call_res->calling_party_number)) {
 		printf("Calling party number: \"%s\"\n", call_res->calling_party_number);
-		strcpy(pszAni, call_res->calling_party_number);
+		safe_strcpy(pszAni, MAX_DID, call_res->calling_party_number);
 	}
 	if (strlen(call_res->calling_party_subaddress))
 		printf("Calling party subaddress: \"%s\"\n",
@@ -798,7 +799,7 @@ static void RestoreMakeCallFlag(int nCh, const char* pszCaller)
 	WritePrivateProfileString("MAKECALL", "FLAG", szFlag, g_pszDir);
 	pthread_mutex_unlock(&g_csForOutDial);
 
-	sprintf(str, "RestoreMakeCallFlag() -> MAKECALL FLAG=(%s)", szFlag);
+	snprintf(str, sizeof(str), "RestoreMakeCallFlag() -> MAKECALL FLAG=(%s)", szFlag);
 	printandlog(nCh, (char*)pszCaller, USER_INFO, str);
 }
 
@@ -888,20 +889,20 @@ void dowork(struct channel* pline)
 	memset(szErrMsg, 0x00, sizeof(szErrMsg));
 	nRet = Brkt_ResetLineDev(pline->phBTLine, pline->hBrktLineAdmin, szErrMsg);
 	if(nRet) {
-		sprintf(str, "Brkt_ResetLineDev() Err { szErrMsg=(%s) }", szErrMsg);
+		snprintf(str, sizeof(str), "Brkt_ResetLineDev() Err { szErrMsg=(%s) }", szErrMsg);
 		printandlog(nCh, pszFuncName, BRKT_FAX_APIERR, str);
 
 		SleepMs(1000 * 5);
 		return;
 	}
-	sprintf(str, "Brkt_ResetLineDev()");
+	snprintf(str, sizeof(str), "Brkt_ResetLineDev()");
 	printandlog(nCh, pszFuncName, BRKT_FAX_APICALL, str);
 
 
 
 	// 해당 채널에 fax기능이 있는지
 	if (!LINE_HAS_CAP(pline->phBTLine,CAP_FAX_XMIT)) {
-		sprintf (str, "unit %d does not support fax", LINE_UNIT_NUM(pline->phBTLine));
+		snprintf(str, sizeof(str), "unit %d does not support fax", LINE_UNIT_NUM(pline->phBTLine));
 		printandlog(nCh, pszFuncName, BRKT_FAX_APIERR, str);
 		return;
 	}
@@ -933,7 +934,7 @@ void dowork(struct channel* pline)
 	memset(szErrMsg, 0x00, sizeof(szErrMsg));
 	nRet = Brkt_SetRingDetect(pline->phBTLine, pline->hBrktCCLow, &nBrktErrCode, szErrMsg);
 	if(nRet < 0) {
-		sprintf(str, "Brkt_SetRingDetect() Err { nBrktErrCode=(%d), szErrMsg=(%s) }", nBrktErrCode, szErrMsg);
+		snprintf(str, sizeof(str), "Brkt_SetRingDetect() Err { nBrktErrCode=(%d), szErrMsg=(%s) }", nBrktErrCode, szErrMsg);
 		printandlog(nCh, pszFuncName, BRKT_FAX_APIERR, str);
 		SleepMs(1000);
 		return;
@@ -955,10 +956,10 @@ void dowork(struct channel* pline)
 				nRet--;
 				char szReminFaxCnt[8]; // 발신 대기중인 콜
 				memset(szReminFaxCnt, 0x00, sizeof(szReminFaxCnt));
-				sprintf(szReminFaxCnt, "%d", nRet);
+				snprintf(szReminFaxCnt, sizeof(szReminFaxCnt), "%d", nRet);
 				WritePrivateProfileString("MAKECALL", "FLAG", szReminFaxCnt, g_pszDir);
 
-				sprintf(str, "szReminFaxCnt=(%s)", szReminFaxCnt);
+				snprintf(str, sizeof(str), "szReminFaxCnt=(%s)", szReminFaxCnt);
 				printandlog(nCh, pszFuncName, USER_INFO, str);
 			}
 			pthread_mutex_unlock(&g_csForOutDial);
@@ -970,13 +971,13 @@ void dowork(struct channel* pline)
 			// 발신 전환 직전 정적 링 감지 해제 및 착신 충돌(Glare) 재확인
 			memset(szErrMsg, 0x00, sizeof(szErrMsg));
 			if (Brkt_ClearRingDetect(pline->phBTLine, pline->hBrktCCLow, &nBrktErrCode, szErrMsg) < 0) {
-				sprintf(str, "Brkt_ClearRingDetect() Warn { nBrktErrCode=(%d), szErrMsg=(%s) }", nBrktErrCode, szErrMsg);
+				snprintf(str, sizeof(str), "Brkt_ClearRingDetect() Warn { nBrktErrCode=(%d), szErrMsg=(%s) }", nBrktErrCode, szErrMsg);
 				printandlog(nCh, pszFuncName, BRKT_SIP_MISC, str);
 			}
 
 			Brkt_GetCallState(pline->phBTLine, pline->hBrktCCLow, &nCallState, szCallStateStr, szCallStateErrMsg);
 			if (nCallState == BST_CALL_DETECTED) {
-				sprintf(str, "Glare detected before outbound dial (state=%s) -> prioritize inbound & restore MAKECALL", szCallStateStr);
+				snprintf(str, sizeof(str), "Glare detected before outbound dial (state=%s) -> prioritize inbound & restore MAKECALL", szCallStateStr);
 				printandlog(nCh, pszFuncName, BRKT_SIP_MISC, str);
 				RestoreMakeCallFlag(nCh, pszFuncName);
 				// 아래 Brkt_WaitCall()에서 수신 호를 즉시 처리한다.
@@ -992,11 +993,11 @@ void dowork(struct channel* pline)
 		nRet = Brkt_WaitCall(pline->phBTLine, pline->hBrktCCLow, nWaitRingTimeOut, szAni, szDnis, szSipCallId, szErrMsg);
 		if(nRet == WAITCALL_TIMEOUT)  {
 			wait_time = time(NULL);
-			sprintf(str, "Brkt_WaitCall() { WAITCALL_TIMEOUT=(%dms) }", nWaitRingTimeOut);
+			snprintf(str, sizeof(str), "Brkt_WaitCall() { WAITCALL_TIMEOUT=(%dms) }", nWaitRingTimeOut);
 			continue;
 		}
 		else if (nRet == WAITCALL_UNEXPECTED || nRet == WAITCALL_ERR) {
-			sprintf(str, "Brkt_WaitCall() { szErrMsg=(%s) }", szErrMsg);
+			snprintf(str, sizeof(str), "Brkt_WaitCall() { szErrMsg=(%s) }", szErrMsg);
 			printandlog(nCh, pszFuncName, BRKT_FAX_APIERR, str);
 			return;
 		}
@@ -1022,7 +1023,7 @@ void dowork(struct channel* pline)
 			int nGwPort = 5060;
 			int nGwIdx = SelectActiveGateway(szGwIp, sizeof(szGwIp), &nGwPort);
 			if (nGwIdx < 0) {
-				sprintf(str, "No active (UP) VoIP Gateway available for DestNum=(%s)", szDestNum);
+				snprintf(str, sizeof(str), "No active (UP) VoIP Gateway available for DestNum=(%s)", szDestNum);
 				printandlog(nCh, pszFuncName, BRKT_SIP_APIERR, str);
 				return;
 			}
@@ -1035,11 +1036,11 @@ void dowork(struct channel* pline)
 			strncpy(szDestNum, szFullDest, MAX_SIZE_128 - 1);
 			szDestNum[MAX_SIZE_128 - 1] = '\0';
 
-			sprintf(str, "Auto-selected Active GW[%d] -> szDestNum=(%s)", nGwIdx, szDestNum);
+			snprintf(str, sizeof(str), "Auto-selected Active GW[%d] -> szDestNum=(%s)", nGwIdx, szDestNum);
 			printandlog(nCh, pszFuncName, USER_INFO, str);
 		}
 
-		sprintf(str, "szMyFaxNum=(%s), szLocalId=(%s), szDestNum=(%s), szTiffName=(%s)  }", szMyFaxNum, szLocalId, szDestNum, szTiffName );
+		snprintf(str, sizeof(str), "szMyFaxNum=(%s), szLocalId=(%s), szDestNum=(%s), szTiffName=(%s)  }", szMyFaxNum, szLocalId, szDestNum, szTiffName );
 		printandlog(nCh, pszFuncName, BRKT_FAX_MISC, str);
 
 		memset(szRemoteFaxId, 0x00, sizeof(szRemoteFaxId));
@@ -1056,15 +1057,15 @@ void dowork(struct channel* pline)
 	int nSucessPages = 0;
 	Brkt_FaxPagesFree(&pline->hBrktFaxRes, &nSucessPages); // 반듯이 호출
 
-	sprintf(str, "Free Brkt_FaxPagesFree()");	// 팩스 Page정보응 free한다.
+	snprintf(str, sizeof(str), "Free Brkt_FaxPagesFree()");	// 팩스 Page정보응 free한다.
 	printandlog(nCh, pszFuncName, BRKT_FAX_APICALL, str);
 	
 	if(nThisCallType == FAX_DIR_OUT) {
-		sprintf (str, "송신한 Pages { nSucessPages=(%d)", nSucessPages);	
+		snprintf(str, sizeof(str), "송신한 Pages { nSucessPages=(%d)", nSucessPages);	
 		printandlog(nCh, pszFuncName, BRKT_FAX_MISC, str);
 	}
 	else {
-		sprintf (str, "수신한 Pages { nSucessPages=(%d)", nSucessPages);	
+		snprintf(str, sizeof(str), "수신한 Pages { nSucessPages=(%d)", nSucessPages);	
 		printandlog(nCh, pszFuncName, BRKT_FAX_MISC, str);
 	}
 */
@@ -1073,11 +1074,11 @@ void dowork(struct channel* pline)
 
 	nRet = Brkt_ProcessCallDropRelease(pline->phBTLine, pline->hBrktCCLow , &nBrktErrCode, szErrMsg);
 	if(nRet < 0) {
-		sprintf (str, "Brkt_ProcessCallDropRelease() Err { nBrktErrCode=(%d), szErrMsg=(%s) }", nBrktErrCode, szErrMsg);	
+		snprintf(str, sizeof(str), "Brkt_ProcessCallDropRelease() Err { nBrktErrCode=(%d), szErrMsg=(%s) }", nBrktErrCode, szErrMsg);	
 		printandlog(nCh, pszFuncName, BRKT_FAX_APIERR, str);
 	}
 	else {
-		sprintf (str, "Brkt_ProcessCallDropRelease()");	
+		snprintf(str, sizeof(str), "Brkt_ProcessCallDropRelease()");	
 		printandlog(nCh, pszFuncName, BRKT_FAX_APICALL, str);
 	}
 }
@@ -1104,7 +1105,7 @@ void Process_BrktRessult(struct channel* pline)
 	memset(szLineState, 0x00, sizeof(szLineState));
 	Brkt_GetLineState(pline->phBTLine, &nLineState, szLineState);
 
-	sprintf (str, "GetLineState: { nLineState=(%d : %s)", nLineState, szLineState);
+	snprintf(str, sizeof(str), "GetLineState: { nLineState=(%d : %s)", nLineState, szLineState);
 	printandlog(nCh, pszFuncName, BRKT_FAX_APICALL, str);
 
 
@@ -1123,7 +1124,7 @@ void Process_BrktRessult(struct channel* pline)
 
 
 	Brkt_GetFaxResult(pline->phBTLine, &pline->hBrktFaxRes, &nEcm, szLineCode, szSpeed, szMediaType, szFinalPhase);	
-	sprintf (str, "Brkt_GetFaxResult: { nEcm=(%d),  szLineCode=(%s), szSpeed=(%s), szMediaType=(%s), szFinalPhase=(%s) }", 
+	snprintf(str, sizeof(str), "Brkt_GetFaxResult: { nEcm=(%d),  szLineCode=(%s), szSpeed=(%s), szMediaType=(%s), szFinalPhase=(%s) }", 
 		nEcm, szLineCode, szSpeed, szMediaType, szFinalPhase);
 	printandlog(nCh, pszFuncName, BRKT_FAX_APICALL, str);
 }
@@ -1152,7 +1153,7 @@ void CbIpGwNotify(BTLINE* phBrktAudoioCodesGWBTLine, unsigned int nNotifyType, s
 
 	int nCntOfGW = 0;
 
-	sprintf(str, "State of MediaGw is changed -  { nNotifyType=(%d) }", nNotifyType);
+	snprintf(str, sizeof(str), "State of MediaGw is changed -  { nNotifyType=(%d) }", nNotifyType);
 	printandlog(SIP_GW_DEVICE, pszFuncName, BRKT_FAX_APICALL, str);
 
 //#define IP_CC_GATEWAY_STATUS_DOWN_DEF           0x00
@@ -1162,7 +1163,7 @@ void CbIpGwNotify(BTLINE* phBrktAudoioCodesGWBTLine, unsigned int nNotifyType, s
 
 		for (nCntOfGW=0; nCntOfGW < BT_MAX_GATEWAYS; nCntOfGW++)
 		{
-			sprintf(str, "Gateway[%d] { Status=(%d), Sip Response=(%d) Status Desc=(%s)}",
+			snprintf(str, sizeof(str), "Gateway[%d] { Status=(%d), Sip Response=(%d) Status Desc=(%s)}",
 				nCntOfGW,
 				phBrktIpccNotify->gateway_status[nCntOfGW].status, phBrktIpccNotify->gateway_status[nCntOfGW].response, Brkt_PrintMediaGwState(phBrktIpccNotify->gateway_status[nCntOfGW].status));
 			printandlog(SIP_GW_DEVICE, pszFuncName, BRKT_FAX_APICALL, str);
@@ -1254,7 +1255,7 @@ int SendFax( struct channel* pline, char* pszTifImgName, int fEcmYN, char* pszLo
 
 	char szHeader[128];	
 	char szErrMsg[256];
-	char szFaxHangup[128];
+	char szFaxHangup[MAX_SIZE_256];
 
 	int nFaxDir; // 1 = dir out, 0 : dir in
 
@@ -1277,35 +1278,35 @@ int SendFax( struct channel* pline, char* pszTifImgName, int fEcmYN, char* pszLo
 	memset(szErrMsg, 0x00, sizeof(szErrMsg));
 	nPageCntOfTiff = Brkt_GetPageCntOfTiff(pszTifImgName, szErrMsg);
 	if(nPageCntOfTiff <=0 ) {
-		sprintf (str, "GetPageCntOfTiff(%s) { szErrMsg=(%s) }", pszTifImgName, szErrMsg);
+		snprintf(str, sizeof(str), "GetPageCntOfTiff(%s) { szErrMsg=(%s) }", pszTifImgName, szErrMsg);
 		printandlog(nCh, pszFuncName, BRKT_FAX_APIERR, str);
 		return(SENDFAX_ERROR);
 	}
-	sprintf(str, "Brkt_GetPageCntOfTiff() { nPageCntOfTiff=(%d), pszTifImgName=(%s) }", nPageCntOfTiff, pszTifImgName );
+	snprintf(str, sizeof(str), "Brkt_GetPageCntOfTiff() { nPageCntOfTiff=(%d), pszTifImgName=(%s) }", nPageCntOfTiff, pszTifImgName );
 	printandlog(nCh, pszFuncName, BRKT_FAX_APICALL, str);
 
 	// 발송을 위해 tiff를 open한다.
 	memset(szErrMsg, 0x00, sizeof(szErrMsg));
 	phFile = Brkt_OpenTiff(pline->hBrktTif, pszTifImgName, FILE_OPEN_READ, szErrMsg);
 	if(!phFile) {
-		sprintf (str, "Brkt_OpenTiff(%s) { szErrMsg=(%s) }", pszTifImgName, szErrMsg);
+		snprintf(str, sizeof(str), "Brkt_OpenTiff(%s) { szErrMsg=(%s) }", pszTifImgName, szErrMsg);
 		printandlog(nCh, pszFuncName, BRKT_FAX_APIERR, str);
 		return(SENDFAX_ERROR);
 	}
-	sprintf(str, "Brkt_OpenTiff() { pszTifImgName=(%s), phFile=(0x%x) }", pszTifImgName, phFile );
+	snprintf(str, sizeof(str), "Brkt_OpenTiff() { pszTifImgName=(%s), phFile=(0x%x) }", pszTifImgName, phFile );
 	printandlog(nCh, pszFuncName, BRKT_FAX_APICALL, str);
 
 	memset(szErrMsg, 0x00, sizeof(szErrMsg));
 	memset(szFaxHangup, 0x00, sizeof(szFaxHangup));
-	sprintf(szHeader, "%s :  %%y-%%m-%%d %%H:%%M, page %%P", pszLocalId);
+	snprintf(szHeader, sizeof(szHeader), "%s :  %%y-%%m-%%d %%H:%%M, page %%P", pszLocalId);
 	BT_ZERO(pline->hBrktFax);
 	nRet = Brkt_FaxBeginSendTiff(pline->phBTLine, &pline->hBrktFax, &pline->hBrktTif, phFile, pszLocalId, szHeader, fEcmYN, nStartPageForSend, nPageCntOfTiff, pszRemoteFaxId, szFaxHangup, &nBrktErrCode, szErrMsg);
 	if(nRet < 0) {
-		sprintf(str, "Brkt_FaxBeginSendTiff() { nBrktErrCode=(%d),  szErrMsg=(%s), szFaxHangup=(%s) }", nBrktErrCode, szErrMsg, szFaxHangup);
+		snprintf(str, sizeof(str), "Brkt_FaxBeginSendTiff() { nBrktErrCode=(%d),  szErrMsg=(%s), szFaxHangup=(%s) }", nBrktErrCode, szErrMsg, szFaxHangup);
 		printandlog(nCh, pszFuncName, BRKT_FAX_APIERR, str);
 
 		if(phFile) {
-			sprintf(str, "Brkt_TiffFileClose() { phFile=(0x%x)}", phFile);
+			snprintf(str, sizeof(str), "Brkt_TiffFileClose() { phFile=(0x%x)}", phFile);
 			printandlog(nCh, pszFuncName, BRKT_FAX_APICALL, str);
 
 			Brkt_TiffFileClose(pline->hBrktTif, phFile);
@@ -1313,7 +1314,7 @@ int SendFax( struct channel* pline, char* pszTifImgName, int fEcmYN, char* pszLo
 		}
 		return(SENDFAX_ERROR);
 	}
-	sprintf(str, "Brkt_FaxBeginSendTiff() { pszLocalId=(%s), szHeader=(%s), nStartPageForSend=(%d), nPageCntOfTiff=(%d), pszRemoteFaxId=(%s) }", 
+	snprintf(str, sizeof(str), "Brkt_FaxBeginSendTiff() { pszLocalId=(%s), szHeader=(%s), nStartPageForSend=(%d), nPageCntOfTiff=(%d), pszRemoteFaxId=(%s) }", 
 		pszLocalId, szHeader, nStartPageForSend, nPageCntOfTiff, pszRemoteFaxId );
 	printandlog(nCh, pszFuncName, BRKT_FAX_APICALL, str);
 
@@ -1326,7 +1327,7 @@ int SendFax( struct channel* pline, char* pszTifImgName, int fEcmYN, char* pszLo
 
 	dis_dtc_info* pDISInfo = LINE_DIS_DTC(pline->phBTLine);
 	Brkt_GetDISData(pDISInfo, &nSignalRate, &nResolution, &nEcm, &nWidth, &nEncoding);
-	sprintf(str, "Brkt_GetDISData() {  nSignalRate=(%d : %s), nResolution=(%d : %s), nEcm=(%d : %s), nWidth=(%d : %s), nEncoding=(%d : %s) }", 
+	snprintf(str, sizeof(str), "Brkt_GetDISData() {  nSignalRate=(%d : %s), nResolution=(%d : %s), nEcm=(%d : %s), nWidth=(%d : %s), nEncoding=(%d : %s) }", 
 		nSignalRate, Brkt_PrintDisBitRate(nSignalRate), 
 		nResolution, Brkt_PrintDisDcsResolution(nResolution),  
 		nEcm, Brkt_PrintDcsDisEcm(nEcm),
@@ -1336,7 +1337,7 @@ int SendFax( struct channel* pline, char* pszTifImgName, int fEcmYN, char* pszLo
 
 	dcs_info* pDCSInfo = LINE_DCS(pline->phBTLine);
 	Brkt_GetDCSData(pDCSInfo, &nSignalRate, &nResolution, &nEcm, &nWidth, &nEncoding);
-	sprintf(str, "Brkt_GetDCSData() {  nSignalRate=(%d : %s), nResolution=(%d : %s), nEcm=(%d : %s), nWidth=(%d : %s), nEncoding=(%d : %s) }", 
+	snprintf(str, sizeof(str), "Brkt_GetDCSData() {  nSignalRate=(%d : %s), nResolution=(%d : %s), nEcm=(%d : %s), nWidth=(%d : %s), nEncoding=(%d : %s) }", 
 		nSignalRate, Brkt_PrintDcsBitRate(nSignalRate), 
 		nResolution, Brkt_PrintDisDcsResolution(nResolution),  
 		nEcm, Brkt_PrintDcsDisEcm(nEcm),
@@ -1348,19 +1349,19 @@ int SendFax( struct channel* pline, char* pszTifImgName, int fEcmYN, char* pszLo
 	memset(szErrMsg, 0x00, sizeof(szErrMsg));
 	memset(szFaxHangup, 0x00, sizeof(szFaxHangup));
 
-	sprintf(str, "Brkt_SendFaxTiff() { pszLocalId=(%s), nStartPageForSend=(%d), nPageCntOfTiff=(%d)}", 
+	snprintf(str, sizeof(str), "Brkt_SendFaxTiff() { pszLocalId=(%s), nStartPageForSend=(%d), nPageCntOfTiff=(%d)}", 
 		pszLocalId, nStartPageForSend, nPageCntOfTiff );
 	printandlog(nCh, pszFuncName, BRKT_FAX_APICALL, str);
 
 	nRet = Brkt_SendFaxTiff(pline->phBTLine, &pline->hBrktFax, &pline->hBrktTif, pszLocalId, nStartPageForSend, nPageCntOfTiff, szFaxHangup, &nBrktErrCode, szErrMsg);
 	if(nRet == SENDFAX_ERROR) {
-		sprintf(str, "Brkt_SendFaxTiff() { nBrktErrCode=(%d), szErrMsg=(%s), szFaxHangup=(%s) }", nBrktErrCode, szErrMsg, szFaxHangup);
+		snprintf(str, sizeof(str), "Brkt_SendFaxTiff() { nBrktErrCode=(%d), szErrMsg=(%s), szFaxHangup=(%s) }", nBrktErrCode, szErrMsg, szFaxHangup);
 		printandlog(nCh, pszFuncName, BRKT_FAX_APIERR, str);
 	}
 	
 
 	if(phFile) {
-		sprintf(str, "Brkt_TiffFileClose() { phFile=(0x%x) }", phFile);
+		snprintf(str, sizeof(str), "Brkt_TiffFileClose() { phFile=(0x%x) }", phFile);
 		printandlog(nCh, pszFuncName, BRKT_FAX_APICALL, str);
 
 		Brkt_TiffFileClose(pline->hBrktTif, phFile);
@@ -1369,7 +1370,7 @@ int SendFax( struct channel* pline, char* pszTifImgName, int fEcmYN, char* pszLo
 
 	int nSentPages = 0;
 	Brkt_FaxPagesFree(&pline->hBrktFaxRes, &nSentPages); // 반듯이 호출
-	sprintf(str, "Brkt_FaxPagesFree() { nSentPages=(%d) }", nSentPages);
+	snprintf(str, sizeof(str), "Brkt_FaxPagesFree() { nSentPages=(%d) }", nSentPages);
 	printandlog(nCh, pszFuncName, BRKT_FAX_APICALL, str);
 	
 	if(nRet == SENDFAX_ERROR) {
@@ -1415,7 +1416,7 @@ int ReceiveFax( struct channel* pline, char* pszTifImgName, int fEcmYN, char* ps
 	BTERR bterr;
 
 	char szErrMsg[256];
-	char szFaxHangup[128];
+	char szFaxHangup[MAX_SIZE_256];
 
 	int nFaxDir; // 1 = dir out, 0 : dir in
 
@@ -1437,22 +1438,22 @@ int ReceiveFax( struct channel* pline, char* pszTifImgName, int fEcmYN, char* ps
 	memset(szErrMsg, 0x00, sizeof(szErrMsg));
 	phFile = Brkt_OpenTiff(pline->hBrktTif, pszTifImgName, FILE_OPEN_WRITE, szErrMsg);
 	if(!phFile) {
-		sprintf (str, "Brkt_OpenTiff(%s) { szErrMsg=(%s) }", pszTifImgName, szErrMsg);
+		snprintf(str, sizeof(str), "Brkt_OpenTiff(%s) { szErrMsg=(%s) }", pszTifImgName, szErrMsg);
 		printandlog(nCh, pszFuncName, BRKT_FAX_APIERR, str);
 		return(RCVFAX_ERROR);
 	}
-	sprintf(str, "Brkt_OpenTiff() { pszTifImgName=(%s), phFile=(0x%x) }", pszTifImgName, phFile );
+	snprintf(str, sizeof(str), "Brkt_OpenTiff() { pszTifImgName=(%s), phFile=(0x%x) }", pszTifImgName, phFile );
 	printandlog(nCh, pszFuncName, BRKT_FAX_APICALL, str);
 
 	
 	BT_ZERO(pline->hBrktFax);
 	nRet = Brkt_FaxBeginRcvTiff(pline->phBTLine, &pline->hBrktFax, phFile, pszLocalId, fEcmYN, pszRemoteFaxId, szFaxHangup, &nBrktErrCode, szErrMsg);
 	if(nRet < 0) {
-		sprintf(str, "Brkt_FaxBeginRcvTiff() { nBrktErrCode=(%d),  szErrMsg=(%s), szFaxHangup=(%s) }", nBrktErrCode, szErrMsg, szFaxHangup);
+		snprintf(str, sizeof(str), "Brkt_FaxBeginRcvTiff() { nBrktErrCode=(%d),  szErrMsg=(%s), szFaxHangup=(%s) }", nBrktErrCode, szErrMsg, szFaxHangup);
 		printandlog(nCh, pszFuncName, BRKT_FAX_APIERR, str);
 
 		if(phFile) {
-			sprintf(str, "Brkt_TiffFileClose() { phFile=(0x%x)}", phFile);
+			snprintf(str, sizeof(str), "Brkt_TiffFileClose() { phFile=(0x%x)}", phFile);
 			printandlog(nCh, pszFuncName, BRKT_FAX_APICALL, str);
 
 			Brkt_TiffFileClose(pline->hBrktTif, phFile);
@@ -1460,7 +1461,7 @@ int ReceiveFax( struct channel* pline, char* pszTifImgName, int fEcmYN, char* ps
 		}
 		return(RCVFAX_ERROR);
 	}
-	sprintf(str, "Brkt_FaxBeginRcvTiff() { pszLocalId=(%s), pszRemoteFaxId=(%s) }", pszLocalId,  pszRemoteFaxId );
+	snprintf(str, sizeof(str), "Brkt_FaxBeginRcvTiff() { pszLocalId=(%s), pszRemoteFaxId=(%s) }", pszLocalId,  pszRemoteFaxId );
 	printandlog(nCh, pszFuncName, BRKT_FAX_APICALL, str);
 
 
@@ -1471,7 +1472,7 @@ int ReceiveFax( struct channel* pline, char* pszTifImgName, int fEcmYN, char* ps
 	int nEncoding;
 	dis_dtc_info* pDISInfo = LINE_DIS_DTC(pline->phBTLine);
 	Brkt_GetDISData(pDISInfo, &nSignalRate, &nResolution, &nEcm, &nWidth, &nEncoding);
-	sprintf(str, "Brkt_GetDISData() {  nSignalRate=(%d : %s), nResolution=(%d : %s), nEcm=(%d : %s), nWidth=(%d : %s), nEncoding=(%d : %s) }", 
+	snprintf(str, sizeof(str), "Brkt_GetDISData() {  nSignalRate=(%d : %s), nResolution=(%d : %s), nEcm=(%d : %s), nWidth=(%d : %s), nEncoding=(%d : %s) }", 
 		nSignalRate, Brkt_PrintDisBitRate(nSignalRate), 
 		nResolution, Brkt_PrintDisDcsResolution(nResolution),  
 		nEcm, Brkt_PrintDcsDisEcm(nEcm),
@@ -1481,7 +1482,7 @@ int ReceiveFax( struct channel* pline, char* pszTifImgName, int fEcmYN, char* ps
 
 	dcs_info* pDCSInfo = LINE_DCS(pline->phBTLine);
 	Brkt_GetDCSData(pDCSInfo, &nSignalRate, &nResolution, &nEcm, &nWidth, &nEncoding);
-	sprintf(str, "Brkt_GetDCSData() {  nSignalRate=(%d : %s), nResolution=(%d : %s), nEcm=(%d : %s), nWidth=(%d : %s), nEncoding=(%d : %s) }", 
+	snprintf(str, sizeof(str), "Brkt_GetDCSData() {  nSignalRate=(%d : %s), nResolution=(%d : %s), nEcm=(%d : %s), nWidth=(%d : %s), nEncoding=(%d : %s) }", 
 		nSignalRate, Brkt_PrintDcsBitRate(nSignalRate), 
 		nResolution, Brkt_PrintDisDcsResolution(nResolution),  
 		nEcm, Brkt_PrintDcsDisEcm(nEcm),
@@ -1493,17 +1494,17 @@ int ReceiveFax( struct channel* pline, char* pszTifImgName, int fEcmYN, char* ps
 	memset(szErrMsg, 0x00, sizeof(szErrMsg));
 	memset(szFaxHangup, 0x00, sizeof(szFaxHangup));
 
-	sprintf(str, "Brkt_RcvFaxTiff() { phFile=(0x%x) }", phFile);
+	snprintf(str, sizeof(str), "Brkt_RcvFaxTiff() { phFile=(0x%x) }", phFile);
 	printandlog(nCh, pszFuncName, BRKT_FAX_APICALL, str);
 	
 	nRet = Brkt_RcvFaxTiff(pline->phBTLine, &pline->hBrktFax, phFile, szFaxHangup, &nBrktErrCode, szErrMsg);
 	if(nRet == RCVFAX_ERROR) {
-		sprintf(str, "Brkt_RcvFaxTiff() { nBrktErrCode=(%d), szErrMsg=(%s), szFaxHangup=(%s) }", nBrktErrCode, szErrMsg, szFaxHangup);
+		snprintf(str, sizeof(str), "Brkt_RcvFaxTiff() { nBrktErrCode=(%d), szErrMsg=(%s), szFaxHangup=(%s) }", nBrktErrCode, szErrMsg, szFaxHangup);
 		printandlog(nCh, pszFuncName, BRKT_FAX_APIERR, str);
 	}
 
 	if(phFile) {
-		sprintf(str, "Brkt_TiffFileClose() { phFile=(0x%x)}", phFile);
+		snprintf(str, sizeof(str), "Brkt_TiffFileClose() { phFile=(0x%x)}", phFile);
 		printandlog(nCh, pszFuncName, BRKT_FAX_APICALL, str);
 
 		Brkt_TiffFileClose(pline->hBrktTif, phFile);
@@ -1512,7 +1513,7 @@ int ReceiveFax( struct channel* pline, char* pszTifImgName, int fEcmYN, char* ps
 
 	int nRcvdPages = 0;
 	Brkt_FaxPagesFree(&pline->hBrktFaxRes, &nRcvdPages); // 반듯이 호출
-	sprintf(str, "Brkt_FaxPagesFree() { nRcvdPages=(%d) }", nRcvdPages);
+	snprintf(str, sizeof(str), "Brkt_FaxPagesFree() { nRcvdPages=(%d) }", nRcvdPages);
 	printandlog(nCh, pszFuncName, BRKT_FAX_APICALL, str);
 
 	if(nRet == RCVFAX_ERROR) {		
@@ -1599,16 +1600,16 @@ void Brkt_cbFaxSendingState(BTLINE* phBTLine, int nStage, char* szOutStr)
 	nCh = LINE_UNIT_NUM(phBTLine);
 
 	if(nStage == 1) { // send eop
-		sprintf(str, "stage=%d, 전송중 page cnt=%d", nStage,  LINE_PAGE_CT(phBTLine));
+		snprintf(str, sizeof(str), "stage=%d, 전송중 page cnt=%d", nStage,  LINE_PAGE_CT(phBTLine));
 		printandlog(nCh, pszFuncName, BRKT_FAX_EVENT, str);
 	}
 	else if(nStage == 2) { // rcv mcf
-		sprintf(str, "stage=%d, 전송 완료 page cnt =%d", nStage,  LINE_PAGE_CT(phBTLine));
+		snprintf(str, sizeof(str), "stage=%d, 전송 완료 page cnt =%d", nStage,  LINE_PAGE_CT(phBTLine));
 		printandlog(nCh, pszFuncName, BRKT_FAX_EVENT, str);
 		//sprintf(szOutStr, "%d", LINE_PAGE_CT(phBTLine));
 	}
 	else {
-		sprintf(str, "stage=%d", nStage);
+		snprintf(str, sizeof(str), "stage=%d", nStage);
 		printandlog(nCh, pszFuncName, BRKT_FAX_EVENT, str);
 	}
 }
@@ -1638,16 +1639,16 @@ void Brkt_cbFaxReceivingState(BTLINE* phBTLine, int nStage, char* szOutStr)
 	int nCh;
 	nCh = LINE_UNIT_NUM(phBTLine);
 	if(nStage == 1) { // send eop
-		sprintf(str, "stage=%d, 수신중 page cnt=%d",  nStage,  LINE_PAGE_CT(phBTLine));
+		snprintf(str, sizeof(str), "stage=%d, 수신중 page cnt=%d",  nStage,  LINE_PAGE_CT(phBTLine));
 		printandlog(nCh, pszFuncName, BRKT_FAX_EVENT, str);
 	}
 	else if(nStage == 2) { // rcv mcf
-		sprintf(str, "stage=%d, 수신 완료 page cnt =%d", nStage,  LINE_PAGE_CT(phBTLine));
+		snprintf(str, sizeof(str), "stage=%d, 수신 완료 page cnt =%d", nStage,  LINE_PAGE_CT(phBTLine));
 		printandlog(nCh, pszFuncName, BRKT_FAX_EVENT, str);
 		//sprintf(szOutStr, "%d", LINE_PAGE_CT(phBTLine));
 	}
 	else {
-		sprintf(str, "stage=%d", nStage);
+		snprintf(str, sizeof(str), "stage=%d", nStage);
 		printandlog(nCh, pszFuncName, BRKT_FAX_EVENT, str);
 	}
 }
@@ -1677,7 +1678,7 @@ void Brkt_cbFaxPageState(BTLINE* phBTLine, int nStage, char* szOutStr)
 	}
 	else if(nStage == 2) { // rcv mcf
 		printf("[nCh = %03d] stage=%d, 송수신 완료 page cnt =%d \n", nCh, nStage,  LINE_PAGE_CT(phBTLine));
-		sprintf(szOutStr, "%d", LINE_PAGE_CT(phBTLine));
+		if (szOutStr) snprintf(szOutStr, MAX_SIZE_128, "%d", LINE_PAGE_CT(phBTLine));
 	}
 	else {
 		printf("[nCh = %03d] stage=%d\n", nCh, nStage);
@@ -1720,7 +1721,7 @@ void processTh(void* pData)
 
 	printf("processTh() { phBTLine=(0x%x) \n", phBTLine);
 
-	char szErrMsg[128];
+	char szErrMsg[MAX_SIZE_256];
 
 	char* pszDir = "C:\\Brooktrout\\Test\\Makecall.cfg";
 	WritePrivateProfileString("MAKECALL", "FLAG", "0", pszDir);
@@ -1770,7 +1771,7 @@ int Process_OutBoundFax(struct channel* pline,
 	int nFaxRet;
 
 	int nErrCode;
-	char szErrMsg[128];
+	char szErrMsg[MAX_SIZE_256];
 
 	//char* pszMyTelNum = "028641234@192.168.0.87";
 	//char* pszDestNum = "123123";
@@ -1785,7 +1786,7 @@ int Process_OutBoundFax(struct channel* pline,
 	char szCallStateErrMsg[128];
 	char szRemoteFaxId[128];
 	char szReturnByCallBack[128];
-	char szFaxHangup[128];
+	char szFaxHangup[MAX_SIZE_256];
 	char szCallpOther[128]; 
 
 	int nIsdnCause;
@@ -1807,27 +1808,27 @@ int Process_OutBoundFax(struct channel* pline,
 	memset(szErrMsg, 0x00, sizeof(szErrMsg));
 	nRet = Brkt_FaxMakeCall(pline->phBTLine, pline->hBrktCCLow, fFaxTrasportProtocol, pszMyTelNum, pszDestNum, nWaitAlertTimeOut, &nIsdnCause, &nSipCause, &nBrktErrCode, szErrMsg);
 	if(nRet < 0) {
-		sprintf(str, "Brkt_FaxMakeCall() { nBrktErrCode=(%d), szErrMsg=(%s) }", nBrktErrCode, szErrMsg );
+		snprintf(str, sizeof(str), "Brkt_FaxMakeCall() { nBrktErrCode=(%d), szErrMsg=(%s) }", nBrktErrCode, szErrMsg );
 		printandlog(nCh, pszFuncName, BRKT_SIP_APIERR, str);
 
-		sprintf(str, "\t { nIsdnCause=(%d : %s), nSipCause=(%d) }", nIsdnCause, Brkt_PrintPRICauseVaule(nIsdnCause),  nSipCause );
+		snprintf(str, sizeof(str), "\t { nIsdnCause=(%d : %s), nSipCause=(%d) }", nIsdnCause, Brkt_PrintPRICauseVaule(nIsdnCause),  nSipCause );
 		printandlog(nCh, pszFuncName, BRKT_FAX_MISC, str);
 
 		if (nBrktErrCode == DIAL_CALL_COLLISION) {
-			sprintf(str, "Brkt_FaxMakeCall() DIAL_CALL_COLLISION (%d) detected -> restore MAKECALL FLAG for retry", DIAL_CALL_COLLISION);
+			snprintf(str, sizeof(str), "Brkt_FaxMakeCall() DIAL_CALL_COLLISION (%d) detected -> restore MAKECALL FLAG for retry", DIAL_CALL_COLLISION);
 			printandlog(nCh, pszFuncName, BRKT_SIP_MISC, str);
 			RestoreMakeCallFlag(nCh, pszFuncName);
 		}
 		return(SENDFAX_ERROR);
 	}
-	sprintf(str, "Brkt_FaxMakeCall() { pszMyTelNum=(%s), pszDestNum=(%s), nWaitAlertTimeOut=(%d) }", pszMyTelNum, pszDestNum, nWaitAlertTimeOut);
+	snprintf(str, sizeof(str), "Brkt_FaxMakeCall() { pszMyTelNum=(%s), pszDestNum=(%s), nWaitAlertTimeOut=(%d) }", pszMyTelNum, pszDestNum, nWaitAlertTimeOut);
 	printandlog(nCh, pszFuncName, BRKT_SIP_APICALL, str);
 
 	memset(szCallStateStr, 0x00, sizeof(szCallStateStr));	
 	memset(szCallStateErrMsg, 0x00, sizeof(szCallStateErrMsg));
 
 	Brkt_GetCallState(pline->phBTLine, pline->hBrktCCLow, &nCallState, szCallStateStr, szCallStateErrMsg);
-	sprintf(str,  "\t Brkt_GetCallState() { nCallState=(%d), szCallStateStr=(%s), szCallStateErrMsg=(%s) }", 
+	snprintf(str, sizeof(str),  "\t Brkt_GetCallState() { nCallState=(%d), szCallStateStr=(%s), szCallStateErrMsg=(%s) }", 
 		nCallState, szCallStateStr, szCallStateErrMsg );
 	printandlog(nCh, pszFuncName, BRKT_SIP_MISC, str);
 
@@ -1836,18 +1837,18 @@ int Process_OutBoundFax(struct channel* pline,
 	memset(szErrMsg, 0x00, sizeof(szErrMsg));
 	nRet = Brkt_WaitFaxCallConnect(pline->phBTLine, pline->hBrktCCLow, nWaitFaxConnectTimeOut, &nBrktErrCode, szErrMsg);
 	if(nRet == MAKECALL_ERR) {
-		sprintf(str, "Brkt_WaitFaxCallConnect() { nBrktErrCode=(%d), szErrMsg=(%s) }", nBrktErrCode, szErrMsg );
+		snprintf(str, sizeof(str), "Brkt_WaitFaxCallConnect() { nBrktErrCode=(%d), szErrMsg=(%s) }", nBrktErrCode, szErrMsg );
 		printandlog(nCh, pszFuncName, BRKT_SIP_APIERR, str);
 		return(SENDFAX_ERROR);
 	}
 
 	if(nRet == MAKECALL_TIMEOUT) {
-		sprintf(str, "Brkt_WaitFaxCallConnect() { MAKECALL_TIMEOUT }" );
+		snprintf(str, sizeof(str), "Brkt_WaitFaxCallConnect() { MAKECALL_TIMEOUT }" );
 		printandlog(nCh, pszFuncName, BRKT_SIP_APIERR, str);
 		return(SENDFAX_ERROR);
 	}
 
-	sprintf(str, "Brkt_WaitFaxCallConnect() { Connected }");
+	snprintf(str, sizeof(str), "Brkt_WaitFaxCallConnect() { Connected }");
 	printandlog(nCh, pszFuncName, BRKT_FAX_APICALL, str);
 	
 /*
@@ -1897,7 +1898,7 @@ int Process_OutBoundFax(struct channel* pline,
 			continue; 
 		}
 
-		sprintf(str, "Brkt_GetCallpLastData() CallConnect But BfvDataCP { nReT(%d), nCallPTimeOut=(%dSec), szCallpOther=(%s)..TimeOut occured ( }", nRet, nCallPTimeOut, szCallpOther); 
+		snprintf(str, sizeof(str), "Brkt_GetCallpLastData() CallConnect But BfvDataCP { nReT(%d), nCallPTimeOut=(%dSec), szCallpOther=(%s)..TimeOut occured ( }", nRet, nCallPTimeOut, szCallpOther); 
 		printandlog(nCh, pszFuncName, BRKT_FAX_APICALL, str);
 		break;
 	}
@@ -1927,11 +1928,11 @@ int Process_OutBoundFax(struct channel* pline,
 
 	
 	LINE_SET_PAGE_COMPLETE_FUNC(pline->phBTLine, Brkt_cbFaxSendingState, szReturnByCallBack);
-	sprintf(str, "Brkt_RegisterFaxPageFunc(Brkt_cbFaxSendingState)");
+	snprintf(str, sizeof(str), "Brkt_RegisterFaxPageFunc(Brkt_cbFaxSendingState)");
 	printandlog(nCh, pszFuncName, BRKT_FAX_APICALL, str);
 
 
-	sprintf(str, "SendFax() { pszTiffName=(%s), nEcmUseYN=(%d), pszLocalId=(%s), nStartPageForSend=(%d) }", 
+	snprintf(str, sizeof(str), "SendFax() { pszTiffName=(%s), nEcmUseYN=(%d), pszLocalId=(%s), nStartPageForSend=(%d) }", 
 		pszTiffName, nEcmUseYN, pszLocalId, nStartPageForSend);
 	printandlog(nCh, pszFuncName, BRKT_FAX_APICALL, str);
 	
@@ -1940,15 +1941,15 @@ int Process_OutBoundFax(struct channel* pline,
 	memset(szErrMsg, 0x00, sizeof(szErrMsg));
 	nRet = SendFax( pline, pszTiffName, nEcmUseYN, pszLocalId, nStartPageForSend, szRemoteFaxId, &nSentPages);
 	if(nRet == SENDFAX_ERROR) {
-		sprintf(str, "SendFax() { szRemoteFaxId=(%s) }", szRemoteFaxId);
+		snprintf(str, sizeof(str), "SendFax() { szRemoteFaxId=(%s) }", szRemoteFaxId);
 		printandlog(nCh, pszFuncName, BRKT_FAX_APIERR, str);
 	}
 	else if(nRet == SENDFAX_PARTIAL) {
-		sprintf(str, "SendFax() SENDFAX_PARTIAL { nSentPages=(%d), szRemoteFaxId=(%s) }", nSentPages, szRemoteFaxId);
+		snprintf(str, sizeof(str), "SendFax() SENDFAX_PARTIAL { nSentPages=(%d), szRemoteFaxId=(%s) }", nSentPages, szRemoteFaxId);
 		printandlog(nCh, pszFuncName, BRKT_FAX_APIERR, str);
 	}
 	else {
-		sprintf(str, "SendFax()  { nSentPages=(%d), szRemoteFaxId=(%s) }", nSentPages, szRemoteFaxId);
+		snprintf(str, sizeof(str), "SendFax()  { nSentPages=(%d), szRemoteFaxId=(%s) }", nSentPages, szRemoteFaxId);
 		printandlog(nCh, pszFuncName, BRKT_FAX_APICALL, str);
 	}
 	
@@ -1966,7 +1967,7 @@ int Process_InBoundFax(struct channel * pline, char* pszDnis, char* pszANI)
 
 	int nRet;
 
-	char szErrMsg[128];
+	char szErrMsg[MAX_SIZE_256];
 
 	int nBrktErrCode;
 	int nLineState;
@@ -1975,7 +1976,7 @@ int Process_InBoundFax(struct channel * pline, char* pszDnis, char* pszANI)
 	char szLineState[128];
 	char szRemoteFaxId[128];
 	char szReturnByCallBack[128];
-	char szFaxHangup[128];
+	char szFaxHangup[MAX_SIZE_256];
 	char szCallpOther[128]; 
 
 	int nIsdnCause;
@@ -1988,7 +1989,7 @@ int Process_InBoundFax(struct channel * pline, char* pszDnis, char* pszANI)
 	}
 	nCh = pline->nIdx;
 
-	sprintf(str, "Brkt_WaitCall() return { szAni=(%s), szDnis=(%s) }", pszANI, pszDnis);
+	snprintf(str, sizeof(str), "Brkt_WaitCall() return { szAni=(%s), szDnis=(%s) }", pszANI, pszDnis);
 	printandlog(nCh, pszFuncName, BRKT_FAX_MISC, str);
 
 ///////////////////////////////////////////////////////////
@@ -1998,11 +1999,11 @@ int Process_InBoundFax(struct channel * pline, char* pszDnis, char* pszANI)
 		memset(szErrMsg, 0x00, sizeof(szErrMsg));
 		nRet = Brkt_IncommingCallReject(pline->phBTLine, UNALOCATE_NUM, &nBrktErrCode,  szErrMsg);
 		if(nRet < 0) {
-			sprintf(str, "Brkt_IncommingCallReject() { nBrktErrCode=(%d),  cause= UNALOCATE_NUM }", nBrktErrCode);
+			snprintf(str, sizeof(str), "Brkt_IncommingCallReject() { nBrktErrCode=(%d),  cause= UNALOCATE_NUM }", nBrktErrCode);
 			printandlog(nCh, pszFuncName, BRKT_SIP_APIERR, str);
 		}
 		else {
-			sprintf(str, "Brkt_IncommingCallReject() ");
+			snprintf(str, sizeof(str), "Brkt_IncommingCallReject() ");
 			printandlog(nCh, pszFuncName, BRKT_SIP_APICALL, str);
 		}
 		return(RCVFAX_ERROR);
@@ -2011,15 +2012,15 @@ int Process_InBoundFax(struct channel * pline, char* pszDnis, char* pszANI)
 	int fFaxTransportProtocol = GetUserSetFaxTransport(nCh);
 	memset(szErrMsg, 0x00, sizeof(szErrMsg));
 
-	sprintf(str, "Brkt_AnswerCall() { fFaxTransportProtocol=(%d) }", fFaxTransportProtocol);
+	snprintf(str, sizeof(str), "Brkt_AnswerCall() { fFaxTransportProtocol=(%d) }", fFaxTransportProtocol);
 	printandlog(nCh, pszFuncName, BRKT_FAX_APICALL, str);
 	nRet = Brkt_AnswerCall(pline->phBTLine, fFaxTransportProtocol, &nIsdnCause,  &nSipCause, szErrMsg);
 	if(nRet == ANSWERCALL_ERR) {
-		sprintf(str, "Brkt_AnswerCall() { szErrMsg=(%s) }", szErrMsg);
+		snprintf(str, sizeof(str), "Brkt_AnswerCall() { szErrMsg=(%s) }", szErrMsg);
 		printandlog(nCh, pszFuncName, BRKT_SIP_APIERR, str);
 		return(RCVFAX_ERROR);
 	}
-	sprintf(str, "Brkt_AnswerCall() { Call Answered : call connected }");
+	snprintf(str, sizeof(str), "Brkt_AnswerCall() { Call Answered : call connected }");
 	printandlog(nCh, pszFuncName, BRKT_SIP_APICALL, str);
 	/*
 	printf( "Brkt_DiableLoopCurrentDetect()\n" );
@@ -2028,7 +2029,7 @@ int Process_InBoundFax(struct channel * pline, char* pszDnis, char* pszANI)
 
 	memset(szReturnByCallBack, 0x00, sizeof(szReturnByCallBack));
 	LINE_SET_PAGE_COMPLETE_FUNC(pline->phBTLine, Brkt_cbFaxReceivingState, szReturnByCallBack);
-	sprintf(str, "Brkt_RegisterFaxPageFunc(Brkt_cbFaxReceivingState)");
+	snprintf(str, sizeof(str), "Brkt_RegisterFaxPageFunc(Brkt_cbFaxReceivingState)");
 	printandlog(nCh, pszFuncName, BRKT_FAX_APICALL, str);
 
 	//LINE_SET_INCOMING_CMD_FUNC(phBTLine, CbIncomingCommand);
@@ -2069,15 +2070,15 @@ int Process_InBoundFax(struct channel * pline, char* pszDnis, char* pszANI)
 	memset(szErrMsg, 0x00, sizeof(szErrMsg));
 	nRet = ReceiveFax( pline, szRcvTiffName, nEcmUseYN, pszLocalId, szRemoteFaxId, &nRcvdPages);
 	if(nRet == RCVFAX_ERROR) {
-		sprintf(str, "ReceiveFax() { szRemoteFaxId=(%s) }", szRemoteFaxId);
+		snprintf(str, sizeof(str), "ReceiveFax() { szRemoteFaxId=(%s) }", szRemoteFaxId);
 		printandlog(nCh, pszFuncName, BRKT_FAX_APIERR, str);
 	}
 	else if(nRet == RCVFAX_PARTIAL) {
-		sprintf(str, "ReceiveFax() RCVFAX_PARTIAL { nRcvdPages=(%d), szRemoteFaxId=(%s) }", nRcvdPages, szRemoteFaxId);
+		snprintf(str, sizeof(str), "ReceiveFax() RCVFAX_PARTIAL { nRcvdPages=(%d), szRemoteFaxId=(%s) }", nRcvdPages, szRemoteFaxId);
 		printandlog(nCh, pszFuncName, BRKT_FAX_APIERR, str);
 	}
 	else {
-		sprintf(str, "ReceiveFax()  { nRcvdPages=(%d), szRemoteFaxId=(%s) }", nRcvdPages, szRemoteFaxId);
+		snprintf(str, sizeof(str), "ReceiveFax()  { nRcvdPages=(%d), szRemoteFaxId=(%s) }", nRcvdPages, szRemoteFaxId);
 		printandlog(nCh, pszFuncName, BRKT_FAX_APICALL, str);
 	}
 	return(nRet);
@@ -2143,7 +2144,7 @@ void Process_CallPAnalysis(struct channel* pline)
 			continue; 
 		}
 
-		sprintf(str, "Brkt_GetCallpLastData() CallConnect But BfvDataCP { nReT(%d), nCallPTimeOut=(%dSec), szCallpOther=(%s)..TimeOut occured ( }", nRet, nCallPTimeOut, szCallpOther); 
+		snprintf(str, sizeof(str), "Brkt_GetCallpLastData() CallConnect But BfvDataCP { nReT(%d), nCallPTimeOut=(%dSec), szCallpOther=(%s)..TimeOut occured ( }", nRet, nCallPTimeOut, szCallpOther); 
 		printandlog(nCh, pszFuncName, BRKT_FAX_APICALL, str);
 		break;
 	}
@@ -2193,7 +2194,11 @@ void printandlog(int index, char * pszFuncName, int log_type, char *msg_str)
 //	char					FileName[100];
 
 
-      if(index >= nLicenseCh) { return; }
+	if (index != ALL_DEVICES && index != SIP_GW_DEVICE && (index < 0 || index >= nLicenseCh)) {
+		return;
+	}
+	if (!pszFuncName) { pszFuncName = ""; }
+	if (!msg_str) { msg_str = ""; }
 
 
 	buffer[0] = '\0';
@@ -2210,11 +2215,11 @@ void printandlog(int index, char * pszFuncName, int log_type, char *msg_str)
 	localtime_r(&tv.tv_sec, &tm_now);
 
 	if (log_type == NEW_EVENT) {
-		strcpy(timestamp, "\n");
+		safe_strcpy(timestamp, sizeof(timestamp), "\n");
 	}
 
 	if (log_type == USER_WITH_NULL ) {
-		strcpy(timestamp, "\n");
+		safe_strcpy(timestamp, sizeof(timestamp), "\n");
 	}
 
 	snprintf(TimeStr, MAX_STRING_SIZE - 1, "%02d:%02d:%02d.%03d ",
@@ -2223,21 +2228,21 @@ void printandlog(int index, char * pszFuncName, int log_type, char *msg_str)
 		tm_now.tm_sec,
 		(int)(tv.tv_usec / 1000));
 
-	strcat(timestamp, TimeStr);
+	safe_strcat(timestamp, sizeof(timestamp), TimeStr);
 
       
 
 
 	snprintf(szFuncName, MAX_SIZE_64-1, " [%-25.25s] ", pszFuncName);
-	strcat(buffer, timestamp);
-	strcat(buffer, szFuncName);
+	safe_strcat(buffer, sizeof(buffer), timestamp);
+	safe_strcat(buffer, sizeof(buffer), szFuncName);
 
 
 	switch(log_type)
 	{
 	
 	case NEW_EVENT:
-		strcat(buffer, " [NEW_EVENT       ]: ");
+		safe_strcat(buffer, sizeof(buffer), " [NEW_EVENT       ]: ");
 		break;
 
 	case USER_WITH_NULL:
@@ -2245,69 +2250,69 @@ void printandlog(int index, char * pszFuncName, int log_type, char *msg_str)
 		break;
 
 	case USER_INFO:
-		strcat(buffer, " [USER_INFO       ]: ");
+		safe_strcat(buffer, sizeof(buffer), " [USER_INFO       ]: ");
 		break;
 
       case USER_APICALL:
-        strcat(buffer, " [USER_APICALL    ]: ");
+        safe_strcat(buffer, sizeof(buffer), " [USER_APICALL    ]: ");
         break;
 
 	case BRKT_SIP_EVENT:
-		strcat(buffer, " [BRKT_SIP_EVENT  ]: ");
+		safe_strcat(buffer, sizeof(buffer), " [BRKT_SIP_EVENT  ]: ");
 		break;
 
 	case BRKT_SIP_STATE:
-		strcat(buffer, " [BRKT_SIP_STATE  ]: ");	
+		safe_strcat(buffer, sizeof(buffer), " [BRKT_SIP_STATE  ]: ");	
 		break;
 
 	case BRKT_SIP_MISC:
-		strcat(buffer, " [BRKT_SIP_MISC   ]: ");
+		safe_strcat(buffer, sizeof(buffer), " [BRKT_SIP_MISC   ]: ");
 		break;
 
 	case BRKT_SIP_APICALL:
-		strcat(buffer, " [BRKT_SIP_APICALL]: ");
+		safe_strcat(buffer, sizeof(buffer), " [BRKT_SIP_APICALL]: ");
 		break;
 
 	case BRKT_SIP_APIERR:
-		strcat(buffer, " [BRKT_SIP_APIERR ]: ");
+		safe_strcat(buffer, sizeof(buffer), " [BRKT_SIP_APIERR ]: ");
 		break;
 
 
 
 	case BRKT_FAX_EVENT:
-		strcat(buffer, " [BRKT_FAX_EVENT  ]: ");
+		safe_strcat(buffer, sizeof(buffer), " [BRKT_FAX_EVENT  ]: ");
 		break;
 
 	case BRKT_FAX_SUB:
-		strcat(buffer, " [BRKT_FAX_SUB    ]: ");
+		safe_strcat(buffer, sizeof(buffer), " [BRKT_FAX_SUB    ]: ");
 		break;
 
 	case BRKT_FAX_STATE:
-		strcat(buffer, " [BRKT_FAX_STATE  ]: ");
+		safe_strcat(buffer, sizeof(buffer), " [BRKT_FAX_STATE  ]: ");
 		break;
 
 	case BRKT_FAX_MISC:
-		strcat(buffer, " [BRKT_FAX_MISC   ]: ");
+		safe_strcat(buffer, sizeof(buffer), " [BRKT_FAX_MISC   ]: ");
 		break;
 
 
 	case BRKT_FAX_APICALL:
-		strcat(buffer, " [BRKT_FAX_APICALL]: ");
+		safe_strcat(buffer, sizeof(buffer), " [BRKT_FAX_APICALL]: ");
 		break;
 
 	case BRKT_FAX_APIERR:
-		strcat(buffer, " [BRKT_FAX_APIERR ]: ");
+		safe_strcat(buffer, sizeof(buffer), " [BRKT_FAX_APIERR ]: ");
 		break;
 
 
 	default:
-		strcat(buffer, " [UNEXPECTED TYPE ]: ");
+		safe_strcat(buffer, sizeof(buffer), " [UNEXPECTED TYPE ]: ");
 		break;
 	} 
 
 	printf("[%03d] %s \n", index, msg_str);
 
-	strcat(buffer, msg_str);
+	safe_strcat(buffer, sizeof(buffer), msg_str);
 
 	
 
@@ -2338,10 +2343,14 @@ void WriteLogFileAs(char * pszMy_name, char *pszMsg_str)
 {
 	FILE	*log_fp; // log 파일
 
-	char	szTemp_filename[MAX_PATH_SIZE];
-	char	szLog_dir[MAX_PATH_SIZE];
+	char	szTemp_filename[MAX_SIZE_512];
+	char	szLog_dir[MAX_SIZE_512];
 	char	CurrentDirectory[MAX_PATH_SIZE];
 	char	aDayTime[32] = {0x00};
+
+	if (!pszMy_name || !pszMsg_str) {
+		return;
+	}
 
 	struct timeval tv;
 	struct tm tm_now;
@@ -2350,7 +2359,7 @@ void WriteLogFileAs(char * pszMy_name, char *pszMsg_str)
 
 	memset(CurrentDirectory, 0x00, sizeof(CurrentDirectory));
 	if (getcwd(CurrentDirectory, sizeof(CurrentDirectory) - 1) == NULL) {
-		strcpy(CurrentDirectory, ".");
+		safe_strcpy(CurrentDirectory, sizeof(CurrentDirectory), ".");
 	}
 
 	snprintf(aDayTime, sizeof(aDayTime), "%04d%02d%02d",
