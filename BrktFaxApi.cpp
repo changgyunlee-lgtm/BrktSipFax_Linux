@@ -458,7 +458,7 @@ int Brkt_ResetLineDev(BTLINE* phBTLine, struct args_line_admin hBrktLineAdmin, c
 	nRet = BfvLineReset(phBTLine, &hBrktLineAdmin);
 	if(nRet < 0 || hBrktLineAdmin.res.status != BT_STATUS_OK) {		
 		BfvErrorMessage(phBTLine, &hBrktLineAdmin.res, &bterr);
-		if (pszErrMsg) snprintf(pszErrMsg, MAX_SIZE_256, "BfvLineReset() { nRet=(%d), status=(%d), BfvErrorMessage=(%s, %s), reset_status=(0x%lX), cfg=(%s) }", 
+		if (pszErrMsg) snprintf(pszErrMsg, MAX_SIZE_256, "BfvLineReset() { nRet=(%d), status=(%d), msg=(%.48s, %.64s), reset=(0x%lX), cfg=(%.48s) }", 
 			nRet, hBrktLineAdmin.res.status, bterr.short_msg, bterr.long_msg, hBrktLineAdmin.reset_status, BTCALL_CFG);
 		return (-1);
 	}
@@ -705,6 +705,7 @@ int Brkt_GetCallpLastData(BTLINE* phBTLine, struct args_telephone hBrktTel, char
 		if (pszCpOther) snprintf(pszCpOther, MAX_SIZE_128, "data=(%d:%s)",  (int)hBrktTel.data, Brkt_GetCallProgressData(hBrktTel.data));
 		return(CP_OTHER); 	
 	}
+	return(CP_OTHER);
 }
 
 
@@ -2015,6 +2016,7 @@ char* Brkt_GetT30HangupCode(int nLineStatusCode, int nDir)
 		default: return("HNG_UNDEFINED");
 		}
 	}
+	return("HNG_UNDEFINED");
 }
 
 
@@ -2082,5 +2084,5 @@ char* Brkt_PrintMediaGwState(const int nState)
 {
 	if(nState == IP_CC_GATEWAY_STATUS_DOWN_DEF) { return ("State of MediaGw : Err(Down, IP NetErr...)"); } 
 	if(nState == IP_CC_GATEWAY_STATUS_UP_DEF) { return ("State of MediaGw : Good"); } 
-
+	return ("State of MediaGw : Unknown");
 }

@@ -238,7 +238,7 @@ int main(void)
 	for(nCh = 0; nCh < nLicenseCh; nCh++)
 	{
 		g_stPort[nCh].nIdx = nCh;
-		snprintf(g_stPort[nCh].szFaxDevName, MAX_STRING_SIZE-1, "BrktCh%03d", nCh+1);
+		snprintf(g_stPort[nCh].szFaxDevName, sizeof(g_stPort[nCh].szFaxDevName), "BrktCh%03d", nCh+1);
 	}
 
 	snprintf(str, sizeof(str), "\n\n\n!!!! Brkt SR140 IP Fax Start !!!!\n\n");
@@ -382,8 +382,7 @@ void LoadGatewaysConfig(void)
 			pGw->nPort = atoi(pColon + 1);
 			if (pGw->nPort <= 0) pGw->nPort = 5060;
 		}
-		strncpy(pGw->szIp, szVal, sizeof(pGw->szIp) - 1);
-		pGw->szIp[sizeof(pGw->szIp) - 1] = '\0';
+		safe_strcpy(pGw->szIp, sizeof(pGw->szIp), szVal);
 
 		snprintf(str, sizeof(str), "Loaded GW[%d]: %s:%d", g_nGatewayCount, pGw->szIp, pGw->nPort);
 		printandlog(SIP_GW_DEVICE, pszFuncName, USER_INFO, str);
@@ -954,7 +953,7 @@ void dowork(struct channel* pline)
 			if(nRet) {
 				pline->nMakecallActive = 1;
 				nRet--;
-				char szReminFaxCnt[8]; // 발신 대기중인 콜
+				char szReminFaxCnt[16]; // 발신 대기중인 콜
 				memset(szReminFaxCnt, 0x00, sizeof(szReminFaxCnt));
 				snprintf(szReminFaxCnt, sizeof(szReminFaxCnt), "%d", nRet);
 				WritePrivateProfileString("MAKECALL", "FLAG", szReminFaxCnt, g_pszDir);
@@ -1293,7 +1292,7 @@ int SendFax( struct channel* pline, char* pszTifImgName, int fEcmYN, char* pszLo
 		printandlog(nCh, pszFuncName, BRKT_FAX_APIERR, str);
 		return(SENDFAX_ERROR);
 	}
-	snprintf(str, sizeof(str), "Brkt_OpenTiff() { pszTifImgName=(%s), phFile=(0x%x) }", pszTifImgName, phFile );
+	snprintf(str, sizeof(str), "Brkt_OpenTiff() { pszTifImgName=(%s), phFile=(%p) }", pszTifImgName, (void*)phFile );
 	printandlog(nCh, pszFuncName, BRKT_FAX_APICALL, str);
 
 	memset(szErrMsg, 0x00, sizeof(szErrMsg));
@@ -1306,7 +1305,7 @@ int SendFax( struct channel* pline, char* pszTifImgName, int fEcmYN, char* pszLo
 		printandlog(nCh, pszFuncName, BRKT_FAX_APIERR, str);
 
 		if(phFile) {
-			snprintf(str, sizeof(str), "Brkt_TiffFileClose() { phFile=(0x%x)}", phFile);
+			snprintf(str, sizeof(str), "Brkt_TiffFileClose() { phFile=(%p)}", (void*)phFile);
 			printandlog(nCh, pszFuncName, BRKT_FAX_APICALL, str);
 
 			Brkt_TiffFileClose(pline->hBrktTif, phFile);
@@ -1361,7 +1360,7 @@ int SendFax( struct channel* pline, char* pszTifImgName, int fEcmYN, char* pszLo
 	
 
 	if(phFile) {
-		snprintf(str, sizeof(str), "Brkt_TiffFileClose() { phFile=(0x%x) }", phFile);
+		snprintf(str, sizeof(str), "Brkt_TiffFileClose() { phFile=(%p) }", (void*)phFile);
 		printandlog(nCh, pszFuncName, BRKT_FAX_APICALL, str);
 
 		Brkt_TiffFileClose(pline->hBrktTif, phFile);
@@ -1442,7 +1441,7 @@ int ReceiveFax( struct channel* pline, char* pszTifImgName, int fEcmYN, char* ps
 		printandlog(nCh, pszFuncName, BRKT_FAX_APIERR, str);
 		return(RCVFAX_ERROR);
 	}
-	snprintf(str, sizeof(str), "Brkt_OpenTiff() { pszTifImgName=(%s), phFile=(0x%x) }", pszTifImgName, phFile );
+	snprintf(str, sizeof(str), "Brkt_OpenTiff() { pszTifImgName=(%s), phFile=(%p) }", pszTifImgName, (void*)phFile );
 	printandlog(nCh, pszFuncName, BRKT_FAX_APICALL, str);
 
 	
@@ -1453,7 +1452,7 @@ int ReceiveFax( struct channel* pline, char* pszTifImgName, int fEcmYN, char* ps
 		printandlog(nCh, pszFuncName, BRKT_FAX_APIERR, str);
 
 		if(phFile) {
-			snprintf(str, sizeof(str), "Brkt_TiffFileClose() { phFile=(0x%x)}", phFile);
+			snprintf(str, sizeof(str), "Brkt_TiffFileClose() { phFile=(%p)}", (void*)phFile);
 			printandlog(nCh, pszFuncName, BRKT_FAX_APICALL, str);
 
 			Brkt_TiffFileClose(pline->hBrktTif, phFile);
@@ -1494,7 +1493,7 @@ int ReceiveFax( struct channel* pline, char* pszTifImgName, int fEcmYN, char* ps
 	memset(szErrMsg, 0x00, sizeof(szErrMsg));
 	memset(szFaxHangup, 0x00, sizeof(szFaxHangup));
 
-	snprintf(str, sizeof(str), "Brkt_RcvFaxTiff() { phFile=(0x%x) }", phFile);
+	snprintf(str, sizeof(str), "Brkt_RcvFaxTiff() { phFile=(%p) }", (void*)phFile);
 	printandlog(nCh, pszFuncName, BRKT_FAX_APICALL, str);
 	
 	nRet = Brkt_RcvFaxTiff(pline->phBTLine, &pline->hBrktFax, phFile, szFaxHangup, &nBrktErrCode, szErrMsg);
@@ -1504,7 +1503,7 @@ int ReceiveFax( struct channel* pline, char* pszTifImgName, int fEcmYN, char* ps
 	}
 
 	if(phFile) {
-		snprintf(str, sizeof(str), "Brkt_TiffFileClose() { phFile=(0x%x)}", phFile);
+		snprintf(str, sizeof(str), "Brkt_TiffFileClose() { phFile=(%p)}", (void*)phFile);
 		printandlog(nCh, pszFuncName, BRKT_FAX_APICALL, str);
 
 		Brkt_TiffFileClose(pline->hBrktTif, phFile);
@@ -2343,7 +2342,7 @@ void WriteLogFileAs(char * pszMy_name, char *pszMsg_str)
 {
 	FILE	*log_fp; // log 파일
 
-	char	szTemp_filename[MAX_SIZE_512];
+	char	szTemp_filename[MAX_SIZE_1024];
 	char	szLog_dir[MAX_SIZE_512];
 	char	CurrentDirectory[MAX_PATH_SIZE];
 	char	aDayTime[32] = {0x00};
