@@ -153,7 +153,7 @@ void process_call_info BT_ARGS((CALL_RES *call_res));
 
 int SendFax( struct channel* pline, char* pszTifImgName, int fEcmYN, char* pszLocalId, int nStartPageForSend, char* pszRemoteFaxId, const int nRemoteFaxIdLen, int* pnSentPages);
 //int ReceiveFax( BTLINE *lp, char* pszTifImgName, int fEcmYN, char* pszLocalId, char* pszRemoteFaxId, int* pnSentPageCnt, char* pszFaxHangup, char* pszErrMsg);
-int ReceiveFax( struct channel* pline, char* pszTifImgName, int fEcmYN, char* pszLocalId, char* pszRemoteFaxId, int* pnSentPageCnt);
+int ReceiveFax( struct channel* pline, char* pszTifImgName, int fEcmYN, char* pszLocalId, char* pszRemoteFaxId, const int nRemoteFaxIdLen, int* pnSentPageCnt);
 void GetLineState(BTLINE *lp, INT8 pnLineState, char* pszLineStateName);
 
 
@@ -1396,7 +1396,17 @@ int SendFax( struct channel* pline, char* pszTifImgName, int fEcmYN, char* pszLo
 		pszLocalId, nStartPageForSend, nPageCntOfTiff );
 	printandlog(nCh, pszFuncName, BRKT_FAX_APICALL, str);
 
-	nRet = Brkt_SendFaxTiff(pline->phBTLine, &pline->hBrktFax, &pline->hBrktTif, pszLocalId, nStartPageForSend, nPageCntOfTiff, szFaxHangup, &nBrktErrCode, szErrMsg, sizeof(szErrMsg));
+	nRet = Brkt_SendFaxTiff(pline->phBTLine, 
+		&pline->hBrktFax, 
+		&pline->hBrktTif, 
+		pszLocalId, 
+		nStartPageForSend, 
+		nPageCntOfTiff, 
+		szFaxHangup, 
+		sizeof(szFaxHangup),
+		&nBrktErrCode, 
+		szErrMsg, 
+		sizeof(szErrMsg));
 	if(nRet == SENDFAX_ERROR) {
 		snprintf(str, sizeof(str), "Brkt_SendFaxTiff() { nBrktErrCode=(%d), szErrMsg=(%s), szFaxHangup=(%s) }", nBrktErrCode, szErrMsg, szFaxHangup);
 		printandlog(nCh, pszFuncName, BRKT_FAX_APIERR, str);
@@ -1447,7 +1457,7 @@ int SendFax( struct channel* pline, char* pszTifImgName, int fEcmYN, char* pszLo
 *	   EDITOR 		: CGLEE
 * MODIFY DATE 	    : 2024.01.26
 ****************************************************************/
-int ReceiveFax( struct channel* pline, char* pszTifImgName, int fEcmYN, char* pszLocalId, char* pszRemoteFaxId, int* pnRcvdPageCnt)
+int ReceiveFax( struct channel* pline, char* pszTifImgName, int fEcmYN, char* pszLocalId, char* pszRemoteFaxId, const int nRemoteFaxIdLen, int* pnRcvdPageCnt)
 {
 	//struct args_tiff hBrktTif;
 	//struct args_fax hBrktFax;
@@ -1471,7 +1481,7 @@ int ReceiveFax( struct channel* pline, char* pszTifImgName, int fEcmYN, char* ps
 
 	int nRet;
 
-	if(!pline || !pszTifImgName || !pszLocalId || !pszRemoteFaxId || !pnSentPageCnt) {
+	if(!pline || !pszTifImgName || !pszLocalId || !pszRemoteFaxId || nRemoteFaxIdLen <= 0 || !pnRcvdPageCnt) {
 		return (RCVFAX_ERROR);
 	}
 
@@ -1490,7 +1500,7 @@ int ReceiveFax( struct channel* pline, char* pszTifImgName, int fEcmYN, char* ps
 
 	
 	BT_ZERO(pline->hBrktFax);
-	nRet = Brkt_FaxBeginRcvTiff(pline->phBTLine, &pline->hBrktFax, phFile, pszLocalId, fEcmYN, pszRemoteFaxId, szFaxHangup, &nBrktErrCode, szErrMsg, sizeof(szErrMsg));
+	nRet = Brkt_FaxBeginRcvTiff(pline->phBTLine, &pline->hBrktFax, phFile, pszLocalId, fEcmYN, pszRemoteFaxId, nRemoteFaxIdLen, szFaxHangup, sizeof(szFaxHangup), &nBrktErrCode, szErrMsg, sizeof(szErrMsg));
 	if(nRet < 0) {
 		snprintf(str, sizeof(str), "Brkt_FaxBeginRcvTiff() { nBrktErrCode=(%d),  szErrMsg=(%s), szFaxHangup=(%s) }", nBrktErrCode, szErrMsg, szFaxHangup);
 		printandlog(nCh, pszFuncName, BRKT_FAX_APIERR, str);
@@ -1540,7 +1550,7 @@ int ReceiveFax( struct channel* pline, char* pszTifImgName, int fEcmYN, char* ps
 	snprintf(str, sizeof(str), "Brkt_RcvFaxTiff() { phFile=(%p) }", (void*)phFile);
 	printandlog(nCh, pszFuncName, BRKT_FAX_APICALL, str);
 	
-	nRet = Brkt_RcvFaxTiff(pline->phBTLine, &pline->hBrktFax, phFile, szFaxHangup, &nBrktErrCode, szErrMsg, sizeof(szErrMsg));
+	nRet = Brkt_RcvFaxTiff(pline->phBTLine, &pline->hBrktFax, phFile, szFaxHangup, sizeof(szFaxHangup), &nBrktErrCode, szErrMsg, sizeof(szErrMsg));
 	if(nRet == RCVFAX_ERROR) {
 		snprintf(str, sizeof(str), "Brkt_RcvFaxTiff() { nBrktErrCode=(%d), szErrMsg=(%s), szFaxHangup=(%s) }", nBrktErrCode, szErrMsg, szFaxHangup);
 		printandlog(nCh, pszFuncName, BRKT_FAX_APIERR, str);
@@ -2111,7 +2121,7 @@ int Process_InBoundFax(struct channel * pline, char* pszDnis, char* pszANI)
 
 	memset(szFaxHangup, 0x00, sizeof(szFaxHangup));
 	memset(szErrMsg, 0x00, sizeof(szErrMsg));
-	nRet = ReceiveFax( pline, szRcvTiffName, nEcmUseYN, pszLocalId, szRemoteFaxId, &nRcvdPages);
+	nRet = ReceiveFax( pline, szRcvTiffName, nEcmUseYN, pszLocalId, szRemoteFaxId, sizeof(szRemoteFaxId), &nRcvdPages);
 	if(nRet == RCVFAX_ERROR) {
 		snprintf(str, sizeof(str), "ReceiveFax() { szRemoteFaxId=(%s) }", szRemoteFaxId);
 		printandlog(nCh, pszFuncName, BRKT_FAX_APIERR, str);

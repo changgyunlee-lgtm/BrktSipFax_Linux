@@ -67,26 +67,29 @@ int Brkt_FaxBeginSendTiff(BTLINE* phBTLine,
 	const int nErrMsgLen);
 
 int Brkt_SendFaxTiff(BTLINE* phBTLine, 
-struct args_fax* phBrktFax, 
-struct args_tiff* phBrktTif, 
+	struct args_fax* phBrktFax, 
+	struct args_tiff* phBrktTif, 
 	char* pszLocalId,
 	int nStartPageForSend, 
 	int nPageCntOfTiff,
 	char* pszFaxHangup,
+	const int nFaxHangupLen,
 	int* pnBrktErrCoode,
-	char* pszErrMsg, 
+	char* pszErrMsg,
 	const int nErrMsgLen);
 
 
 int Brkt_FaxBeginRcvTiff(BTLINE* phBTLine, 
-struct args_fax* phBrktFax, 
+	struct args_fax* phBrktFax, 
 	TFILE* phFile, 
 	char* pszLocalId,
 	int fEcmYN,
 	char* pszRemoteFaxId,
-	char* pszFaxHangup, 
+	const int nRemoteFaxId, 
+	char* pszFaxHangup,
+	const int nFaxHangupLen, 
 	int* pnBrktErrCoode,
-	char* pszErrMsg, 
+	char* pszErrMsg,
 	const int nErrMsgLen);
 
 
@@ -96,6 +99,7 @@ int Brkt_RcvFaxTiff(BTLINE* phBTLine,
 struct args_fax* phBrktFax,
 	TFILE* phFile,
 	char* pszFaxHangup,
+	const int nFaxHangupLen,
 	int* pnBrktErrCoode,
 	char* pszErrMsg, 
 	const int nErrMsgLen);

@@ -1307,6 +1307,7 @@ int Brkt_SendFaxTiff(BTLINE* phBTLine,
 	int nStartPageForSend, 
 	int nPageCntOfTiff,
 	char* pszFaxHangup,
+	const int nFaxHangupLen,
 	int* pnBrktErrCoode,
 	char* pszErrMsg,
 	const int nErrMsgLen)
@@ -1316,6 +1317,11 @@ int Brkt_SendFaxTiff(BTLINE* phBTLine,
 	}
 	if (!phBTLine || !phBrktFax || !phBrktTif || !pszLocalId) {
 		snprintf(pszErrMsg, nErrMsgLen, "%s", "!phBTLine or !phBrktFax or !phBrktTif or !pszLocalId");
+		return(SENDFAX_ERROR);
+	}
+
+	if(!pszFaxHangup || nFaxHangupLen<= 0) {
+		snprintf(pszErrMsg, nErrMsgLen, "%s", "!pszFaxHangup || nFaxHangupLen<= 0");
 		return(SENDFAX_ERROR);
 	}
 
@@ -1334,7 +1340,7 @@ int Brkt_SendFaxTiff(BTLINE* phBTLine,
 		// 전송할 페이지의 데이터를 읽어 들인다.
 		if (BfvFaxNextPageTiff(phBTLine, phBrktFax) <= 0 ) {
 			if(phBrktFax->res.status == BT_STATUS_ERROR_HANGUP) { // //  get t.30 hangup code			
-				if (pszFaxHangup) snprintf(pszFaxHangup, MAX_SIZE_256, "%s", Brkt_GetT30HangupCode(phBrktFax->res.line_status, nFaxDir));
+				snprintf(pszFaxHangup, nFaxHangupLen, "%s", Brkt_GetT30HangupCode(phBrktFax->res.line_status, nFaxDir));
 			}
 			if (pnBrktErrCoode) { *pnBrktErrCoode = phBrktFax->res.line_status; }
 			if (phBrktFax->res.status != BT_STATUS_OK) {
@@ -1367,9 +1373,7 @@ int Brkt_SendFaxTiff(BTLINE* phBTLine,
 		BfvFaxSendPageTiff(phBTLine, phBrktFax); // 현재 페이지의 실제 이미지 데이터 전송 (T.30 Phase C~D)
 		if (phBrktFax->res.status != BT_STATUS_OK) {
 			if(phBrktFax->res.status == BT_STATUS_ERROR_HANGUP) { // //  get t.30 hangup code			
-				if (pszFaxHangup) {
-					snprintf(pszFaxHangup, MAX_SIZE_256, "%s", Brkt_GetT30HangupCode(phBrktFax->res.line_status, nFaxDir));
-				}
+				snprintf(pszFaxHangup, nFaxHangupLen, "%s", Brkt_GetT30HangupCode(phBrktFax->res.line_status, nFaxDir));
 			}
 			if (pnBrktErrCoode) { *pnBrktErrCoode = phBrktFax->res.line_status; }
 			BfvErrorMessage(phBTLine, &phBrktFax->res, &bterr);
@@ -1383,9 +1387,7 @@ int Brkt_SendFaxTiff(BTLINE* phBTLine,
 	// 발송이 끝날때 까지 기다린다.
 	if (BfvFaxEndOfDocument(phBTLine, phBrktFax) < 0) {
 		if(phBrktFax->res.status == BT_STATUS_ERROR_HANGUP) { // //  get t.30 hangup code			
-			if (pszFaxHangup) {
-				snprintf(pszFaxHangup, MAX_SIZE_256, "%s", Brkt_GetT30HangupCode(phBrktFax->res.line_status, nFaxDir));
-			}
+			snprintf(pszFaxHangup, nFaxHangupLen, "%s", Brkt_GetT30HangupCode(phBrktFax->res.line_status, nFaxDir));
 		}
 		if (pnBrktErrCoode) { *pnBrktErrCoode = phBrktFax->res.line_status; }
 		BfvErrorMessage(phBTLine, &phBrktFax->res, &bterr);
@@ -1615,7 +1617,9 @@ struct args_fax* phBrktFax,
 	char* pszLocalId,
 	int fEcmYN,
 	char* pszRemoteFaxId,
-	char* pszFaxHangup, 
+	const int nRemoteFaxId, 
+	char* pszFaxHangup,
+	const int nFaxHangupLen, 
 	int* pnBrktErrCoode,
 	char* pszErrMsg,
 	const int nErrMsgLen)
@@ -1628,9 +1632,18 @@ struct args_fax* phBrktFax,
 		return(-1);
 	}
 
+	if (!pszFaxHangup || nFaxHangupLen <= 0) {
+		snprintf(pszErrMsg, nErrMsgLen, "%s", "!pszFaxHangup || nFaxHangupLen <= 0");
+		return(-1);
+	}
+
+
+	if(!pszRemoteFaxId || nRemoteFaxId <= 0) {
+		snprintf(pszErrMsg, nErrMsgLen, "%s", "!pszRemoteFaxId || nRemoteFaxId <= 0");
+		return(-1);
+	}
+
 	BTERR bterr;
-
-
 
 	int nFaxDir = FAX_DIR_IN;
 
@@ -1642,9 +1655,7 @@ struct args_fax* phBrktFax,
 
 	if (BfvFaxBeginReceive(phBTLine, phBrktFax) < 0) {
 		if(phBrktFax->res.status == BT_STATUS_ERROR_HANGUP) { // //  get t.30 hangup code			
-			if (pszFaxHangup) {
-				snprintf(pszFaxHangup, MAX_SIZE_256, "%s", Brkt_GetT30HangupCode(phBrktFax->res.line_status, nFaxDir));
-			}
+			snprintf(pszFaxHangup, nFaxHangupLen, "%s", Brkt_GetT30HangupCode(phBrktFax->res.line_status, nFaxDir));
 		}
 		if (pnBrktErrCoode) { *pnBrktErrCoode = phBrktFax->res.line_status; }
 
@@ -1656,9 +1667,7 @@ struct args_fax* phBrktFax,
 	BfvFaxGetRemoteInfo(phBTLine, phBrktFax);
 	if (phBrktFax->res.status != BT_STATUS_OK) {
 		if(phBrktFax->res.status == BT_STATUS_ERROR_HANGUP) { // //  get t.30 hangup code			
-			if (pszFaxHangup) {
-				snprintf(pszFaxHangup, MAX_SIZE_256, "%s", Brkt_GetT30HangupCode(phBrktFax->res.line_status, nFaxDir));
-			}
+			snprintf(pszFaxHangup, nFaxHangupLen, "%s", Brkt_GetT30HangupCode(phBrktFax->res.line_status, nFaxDir));
 		}
 		if (pnBrktErrCoode) { *pnBrktErrCoode = phBrktFax->res.line_status; }
 
@@ -1667,18 +1676,12 @@ struct args_fax* phBrktFax,
 		return(-1);
 	}
 
-	if (pszRemoteFaxId) {
-		snprintf(pszRemoteFaxId, MAX_SIZE_128,  "%s",  phBrktFax->remote_info.remote_id );
-	}
-
-
-
+	snprintf(pszRemoteFaxId, nRemoteFaxId,  "%s",  phBrktFax->remote_info.remote_id );
+	
 	BfvFaxWaitForTraining(phBTLine, phBrktFax);
 	if (phBrktFax->res.status != BT_STATUS_OK) {
 		if(phBrktFax->res.status == BT_STATUS_ERROR_HANGUP) { // //  get t.30 hangup code			
-			if (pszFaxHangup) {
-				snprintf(pszFaxHangup, MAX_SIZE_256, "%s", Brkt_GetT30HangupCode(phBrktFax->res.line_status, nFaxDir));
-			}
+			snprintf(pszFaxHangup, nFaxHangupLen, "%s", Brkt_GetT30HangupCode(phBrktFax->res.line_status, nFaxDir));
 		}
 		if (pnBrktErrCoode) { *pnBrktErrCoode = phBrktFax->res.line_status; }
 
@@ -1711,6 +1714,7 @@ int Brkt_RcvFaxTiff(BTLINE* phBTLine,
 	struct args_fax* phBrktFax,
 	TFILE* phFile,
 	char* pszFaxHangup,
+	const int nFaxHangupLen,
 	int* pnBrktErrCoode,
 	char* pszErrMsg,
 	const int nErrMsgLen)
@@ -1720,6 +1724,11 @@ int Brkt_RcvFaxTiff(BTLINE* phBTLine,
 	}
 	if (!phBTLine || !phBrktFax || !phFile) {
 		snprintf(pszErrMsg, nErrMsgLen, "%s", "!phBTLine or !phBrktFax or !phFile");
+		return(RCVFAX_ERROR);
+	}
+
+	if (!pszFaxHangup || nFaxHangupLen <= 0) {
+		snprintf(pszErrMsg, nErrMsgLen, "%s", "!pszFaxHangup || nFaxHangupLen <= 0");
 		return(RCVFAX_ERROR);
 	}
 
@@ -1734,9 +1743,7 @@ int Brkt_RcvFaxTiff(BTLINE* phBTLine,
 		nContinue = BfvFaxRcvPageTiff(phBTLine, phBrktFax);
 		if (nContinue < 0) {
 			if(phBrktFax->res.status == BT_STATUS_ERROR_HANGUP) { // //  get t.30 hangup code			
-				if (pszFaxHangup) {
-					snprintf(pszFaxHangup, MAX_SIZE_256, "%s", Brkt_GetT30HangupCode(phBrktFax->res.line_status, nFaxDir));
-				}
+				snprintf(pszFaxHangup, nFaxHangupLen, "%s", Brkt_GetT30HangupCode(phBrktFax->res.line_status, nFaxDir));
 			}
 			if (pnBrktErrCoode) { *pnBrktErrCoode = phBrktFax->res.line_status; }
 
@@ -1750,9 +1757,7 @@ int Brkt_RcvFaxTiff(BTLINE* phBTLine,
 
 	if (BfvFaxEndReception(phBTLine, phBrktFax) < 0) {
 		if(phBrktFax->res.status == BT_STATUS_ERROR_HANGUP) { // //  get t.30 hangup code			
-			if (pszFaxHangup) {
-				snprintf(pszFaxHangup, MAX_SIZE_256, "%s", Brkt_GetT30HangupCode(phBrktFax->res.line_status, nFaxDir));
-			}
+			snprintf(pszFaxHangup, nFaxHangupLen, "%s", Brkt_GetT30HangupCode(phBrktFax->res.line_status, nFaxDir));
 		}
 		if (pnBrktErrCoode) { *pnBrktErrCoode = phBrktFax->res.line_status; }
 		BfvErrorMessage(phBTLine, &phBrktFax->res, &bterr);
