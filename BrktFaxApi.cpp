@@ -161,15 +161,13 @@ int Brkt_GetPageCntOfTiff(const char* pszTiffName, char* pszErrMsg, const int nE
 		nTmp = BfvTiffReadIFD(&hTiff);
 		if(nTmp == 0) { break; }
 		if (nTmp < 0) {
-			BfvErrorMessage(NULL,&hTiff.res,&bterr);
+			BfvErrorMessage(NULL, &hTiff.res,&bterr);
 			snprintf(pszErrMsg, nErrMsgLen, "BfvTiffReadIFD() { nTmp=(%d): %s }", nTmp, bterr.long_msg);
 			BT_ZERO(hTiff);
 			hTiff.tp = tp;
 			BfvTiffClose(&hTiff);
 			return(-1);
 		}
-		if (nTmp <= 0)
-			break; 
 		nPageNum++;
 	}
 
@@ -205,21 +203,21 @@ void Brkt_GetLineState(BTLINE* phBTLine, int* pnLineState, char* pszLineStateNam
 
 	switch(nLineState)
 	{
-	case LINE_STATE_AWAIT_TRAINING: if (pszLineStateName) snprintf(pszLineStateName, nLineStateNameLen, "%s", "LINE_STATE_AWAIT_TRAINING"); return;
-	case LINE_STATE_CONNECTED: if (pszLineStateName) snprintf(pszLineStateName, nLineStateNameLen, "%s", "LINE_STATE_CONNECTED"); return;
-	case LINE_STATE_FAX_MODE: if (pszLineStateName) snprintf(pszLineStateName, nLineStateNameLen, "%s", "LINE_STATE_FAX_MODE"); return;
-	case LINE_STATE_HOLDUP: if (pszLineStateName) snprintf(pszLineStateName, nLineStateNameLen, "%s", "LINE_STATE_HOLDUP"); return;
-	case LINE_STATE_IDLE: if (pszLineStateName) snprintf(pszLineStateName, nLineStateNameLen, "%s", "LINE_STATE_IDLE"); return;
-	case LINE_STATE_NOLOOP: if (pszLineStateName) snprintf(pszLineStateName, nLineStateNameLen, "%s", "LINE_STATE_NOLOOP"); return;
-	case LINE_STATE_OFF_HOOK: if (pszLineStateName) snprintf(pszLineStateName, nLineStateNameLen, "%s", "LINE_STATE_OFF_HOOK"); return;
+	case LINE_STATE_AWAIT_TRAINING: snprintf(pszLineStateName, nLineStateNameLen, "%s", "LINE_STATE_AWAIT_TRAINING"); return;
+	case LINE_STATE_CONNECTED: snprintf(pszLineStateName, nLineStateNameLen, "%s", "LINE_STATE_CONNECTED"); return;
+	case LINE_STATE_FAX_MODE: snprintf(pszLineStateName, nLineStateNameLen, "%s", "LINE_STATE_FAX_MODE"); return;
+	case LINE_STATE_HOLDUP: snprintf(pszLineStateName, nLineStateNameLen, "%s", "LINE_STATE_HOLDUP"); return;
+	case LINE_STATE_IDLE: snprintf(pszLineStateName, nLineStateNameLen, "%s", "LINE_STATE_IDLE"); return;
+	case LINE_STATE_NOLOOP: snprintf(pszLineStateName, nLineStateNameLen, "%s", "LINE_STATE_NOLOOP"); return;
+	case LINE_STATE_OFF_HOOK: snprintf(pszLineStateName, nLineStateNameLen, "%s", "LINE_STATE_OFF_HOOK"); return;
 
-	case LINE_STATE_RCV_INFO: if (pszLineStateName) snprintf(pszLineStateName, nLineStateNameLen, "%s", "LINE_STATE_RCV_INFO"); return;
-	case LINE_STATE_RESETTING: if (pszLineStateName) snprintf(pszLineStateName, nLineStateNameLen, "%s", "LINE_STATE_RESETTING"); return;
-	case LINE_STATE_RETAIN: if (pszLineStateName) snprintf(pszLineStateName, nLineStateNameLen, "%s", "LINE_STATE_RETAIN"); return;
-	case LINE_STATE_RINGING: if (pszLineStateName) snprintf(pszLineStateName, nLineStateNameLen, "%s", "LINE_STATE_RINGING"); return;
-	case LINE_STATE_TURNAROUND: if (pszLineStateName) snprintf(pszLineStateName, nLineStateNameLen, "%s", "LINE_STATE_TURNAROUND"); return;
+	case LINE_STATE_RCV_INFO: snprintf(pszLineStateName, nLineStateNameLen, "%s", "LINE_STATE_RCV_INFO"); return;
+	case LINE_STATE_RESETTING: snprintf(pszLineStateName, nLineStateNameLen, "%s", "LINE_STATE_RESETTING"); return;
+	case LINE_STATE_RETAIN: snprintf(pszLineStateName, nLineStateNameLen, "%s", "LINE_STATE_RETAIN"); return;
+	case LINE_STATE_RINGING: snprintf(pszLineStateName, nLineStateNameLen, "%s", "LINE_STATE_RINGING"); return;
+	case LINE_STATE_TURNAROUND: snprintf(pszLineStateName, nLineStateNameLen, "%s", "LINE_STATE_TURNAROUND"); return;
 	default: 
-		if (pszLineStateName) snprintf(pszLineStateName, nLineStateNameLen, "%s", "LINE_STATE_UNDEFINED"); return;
+		snprintf(pszLineStateName, nLineStateNameLen, "%s", "LINE_STATE_UNDEFINED"); return;
 	}
 }
 
@@ -478,7 +476,7 @@ int Brkt_SetRingDetect(BTLINE* phBTLine, struct args_cc hBrktCCLow, int* pnBrktE
 	hBrktCCLow.mode = RING_STATIC_ON; // RING_DETECT_ON_STATIC_OFF 0,  RING_STATIC_ON -1, RING_DETECT_ON 1
 	BfvCallRingDetect(phBTLine, &hBrktCCLow); 
 	if (hBrktCCLow.res.status != BT_STATUS_OK) {
-		*pnBrktErrCode = hBrktCCLow.res.status;
+		if (pnBrktErrCode) { *pnBrktErrCode = hBrktCCLow.res.status; }
 		BfvErrorMessage(phBTLine, &hBrktCCLow.res, &bterr);
 		snprintf(pszErrMsg, nErrMsgLen, "BfvCallRingDetect() { BfvErrorMessage=(%s, %s) }", bterr.short_msg, bterr.long_msg);
 		return (-1);
@@ -504,7 +502,7 @@ int Brkt_ClearRingDetect(BTLINE* phBTLine, struct args_cc hBrktCCLow, int* pnBrk
 	hBrktCCLow.mode = RING_DETECT_ON_STATIC_OFF;
 	BfvCallRingDetect(phBTLine, &hBrktCCLow);
 	if (hBrktCCLow.res.status != BT_STATUS_OK) {
-		*pnBrktErrCode = hBrktCCLow.res.status;
+		if (pnBrktErrCode) { *pnBrktErrCode = hBrktCCLow.res.status; }
 		BfvErrorMessage(phBTLine, &hBrktCCLow.res, &bterr);
 		if (pszErrMsg) {
 			snprintf(pszErrMsg, nErrMsgLen, "BfvCallRingDetect(OFF) { BfvErrorMessage=(%s, %s) }", bterr.short_msg, bterr.long_msg);
@@ -599,6 +597,10 @@ int Brkt_FaxMakeCall(BTLINE* phBTLine,
 		snprintf(pszErrMsg, nErrMsgLen, "%s", "!phBTLine"); 
 		return(-1); 
 	}
+	if(!pszMyNum || !pszDestNum) {
+		snprintf(pszErrMsg, nErrMsgLen, "%s", "!pszMyNum or !pszDestNum");
+		return(-1);
+	}
 
 	//struct args_cc hBrktCCLow;
 	BTERR bterr;
@@ -621,9 +623,9 @@ int Brkt_FaxMakeCall(BTLINE* phBTLine,
 
 	BfvCallSetup(phBTLine, &hBrktCCLow); // low-level func : args_cc_tel의 조건으로 전화를 건다
 	if (hBrktCCLow.res.status != BT_STATUS_OK) {
-		*pnBrktErrCode = hBrktCCLow.res.line_status;
-		*pnIsdnCause = hBrktCCLow.cause;
-		*pnSipCause = hBrktCCLow.subcause;
+		if (pnBrktErrCode) { *pnBrktErrCode = hBrktCCLow.res.line_status; }
+		if (pnIsdnCause) { *pnIsdnCause = hBrktCCLow.cause; }
+		if (pnSipCause) { *pnSipCause = hBrktCCLow.subcause; }
 
 		BfvErrorMessage(phBTLine, &hBrktCCLow.res, &bterr);
 		snprintf(pszErrMsg, nErrMsgLen, "BfvCallSetup() { BfvErrorMessage=(%s, %s) }", bterr.short_msg, bterr.long_msg);
@@ -702,14 +704,14 @@ int Brkt_WaitFaxCallConnect(BTLINE* phBTLine, struct args_cc hBrktCCLow,  int nW
 		return(MAKECALL_TIMEOUT); // makecall timeout
 	}
 	else if(nRet < 0) {
-		*pnBrktErrCode = hBrktCCLow.res.line_status;
+		if (pnBrktErrCode) { *pnBrktErrCode = hBrktCCLow.res.line_status; }
 		BfvErrorMessage(phBTLine, &hBrktCCLow.res, &bterr);
 		snprintf(pszErrMsg, nErrMsgLen, "BfvCallWaitForComplete() { BfvErrorMessage=(%s, %s) }", bterr.short_msg, bterr.long_msg);
 		return(MAKECALL_ERR);
 	}
 	else {
 		if (hBrktCCLow.res.status != BT_STATUS_OK) {
-			*pnBrktErrCode = hBrktCCLow.res.line_status;
+			if (pnBrktErrCode) { *pnBrktErrCode = hBrktCCLow.res.line_status; }
 			BfvErrorMessage(phBTLine, &hBrktCCLow.res, &bterr);
 			snprintf(pszErrMsg, nErrMsgLen, "BfvCallWaitForComplete() { BfvErrorMessage=(%s, %s) }", bterr.short_msg, bterr.long_msg);
 			return(MAKECALL_ERR);
@@ -741,19 +743,21 @@ void Brkt_GetDCSData(const dcs_info* pDCSInfo, int* pnSignalRate, int* pnResolut
 {
 	if(!pDCSInfo) { return; }
 
-	*pnSignalRate = (int)pDCSInfo->Data_Signalling_Rate;
-	*pnResolution = (int)pDCSInfo->Resolution;
-	*pnEcm = (int)pDCSInfo->Error_Correction_Mode;
-	*pnWidth = (int)pDCSInfo->Recording_Width;
-	if((int)pDCSInfo->MMR == 1) {
-		*pnCoding = 2;  // mmr 
-	} 
-	else {
-		if((int)pDCSInfo->TwoD_Coding == 1) {
-			*pnCoding = 1; // mr 
-		}
+	if (pnSignalRate) { *pnSignalRate = (int)pDCSInfo->Data_Signalling_Rate; }
+	if (pnResolution) { *pnResolution = (int)pDCSInfo->Resolution; }
+	if (pnEcm)        { *pnEcm = (int)pDCSInfo->Error_Correction_Mode; }
+	if (pnWidth)      { *pnWidth = (int)pDCSInfo->Recording_Width; }
+	if (pnCoding) {
+		if((int)pDCSInfo->MMR == 1) {
+			*pnCoding = 2;  // mmr 
+		} 
 		else {
-			*pnCoding = 0; // mh 
+			if((int)pDCSInfo->TwoD_Coding == 1) {
+				*pnCoding = 1; // mr 
+			}
+			else {
+				*pnCoding = 0; // mh 
+			}
 		}
 	}
 }
@@ -779,19 +783,21 @@ void Brkt_GetDISData(const dis_dtc_info* pDISInfo, int* pnSignalRate, int* pnRes
 {
 	if(!pDISInfo) { return; }
 
-	*pnSignalRate = (int)pDISInfo->Data_Signalling_Rate;
-	*pnResolution = (int)pDISInfo->Resolution;
-	*pnEcm = (int)pDISInfo->Error_Correction_Mode;
-	*pnWidth = (int)pDISInfo->Recording_Width;
-	if((int)pDISInfo->MMR == 1) {
-		*pnCoding = 2;  // mmr 
-	} 
-	else {
-		if((int)pDISInfo->TwoD_Coding == 1) {
-			*pnCoding = 1; // mr 
-		}
+	if (pnSignalRate) { *pnSignalRate = (int)pDISInfo->Data_Signalling_Rate; }
+	if (pnResolution) { *pnResolution = (int)pDISInfo->Resolution; }
+	if (pnEcm)        { *pnEcm = (int)pDISInfo->Error_Correction_Mode; }
+	if (pnWidth)      { *pnWidth = (int)pDISInfo->Recording_Width; }
+	if (pnCoding) {
+		if((int)pDISInfo->MMR == 1) {
+			*pnCoding = 2;  // mmr 
+		} 
 		else {
-			*pnCoding = 0; // mh 
+			if((int)pDISInfo->TwoD_Coding == 1) {
+				*pnCoding = 1; // mr 
+			}
+			else {
+				*pnCoding = 0; // mh 
+			}
 		}
 	}
 }
@@ -945,7 +951,7 @@ int Brkt_cbFaxIdf(TFILE *l_tp, struct ifd_field *ifd, char *arg)
 ****************************************************************/
 void Brkt_GetFaxResult(BTLINE *lp, FAX_RES *fres, int* pbEcmYN, char* pszFormat, char* pszSpeed, char* pszMediaType, char* pszFinalPhase)
 {
-	if(!lp) { 
+	if(!lp || !fres) { 
 		return; 
 	}
 
@@ -1010,8 +1016,10 @@ void Brkt_GetFaxResult(BTLINE *lp, FAX_RES *fres, int* pbEcmYN, char* pszFormat,
 	((val < arr_size) ? arr[val] : -1)
 
 
-	*pbEcmYN = GET_INT_ENTRY_UNS(ecm_vals,LINE_DCS(lp)->Error_Correction_Mode, NUM_ECM_VALS);
-	if (pszFormat) snprintf(pszFormat, MAX_SIZE_32, "%s", GET_STR_STR_ENTRY_UNS(fmt_names, LINE_DCS(lp)->MMR, LINE_DCS(lp)->TwoD_Coding, NUM_FMT_NAMES1,NUM_FMT_NAMES2));
+	if (LINE_DCS(lp)) {
+		if (pbEcmYN) { *pbEcmYN = GET_INT_ENTRY_UNS(ecm_vals, LINE_DCS(lp)->Error_Correction_Mode, NUM_ECM_VALS); }
+		if (pszFormat) snprintf(pszFormat, MAX_SIZE_32, "%s", GET_STR_STR_ENTRY_UNS(fmt_names, LINE_DCS(lp)->MMR, LINE_DCS(lp)->TwoD_Coding, NUM_FMT_NAMES1, NUM_FMT_NAMES2));
+	}
 	if (pszSpeed) snprintf(pszSpeed, MAX_SIZE_64, "%s", GET_STR_ENTRY_UNS(bit_rates,fres->initial_bit_rate,	NUM_BIT_RATES));
 	if (pszMediaType) snprintf(pszMediaType, MAX_SIZE_64, "%s", GET_STR_ENTRY_UNS(media_type_names,fres->media_type, NUM_MEDIA_TYPE_NAMES));
 	if (pszFinalPhase) snprintf(pszFinalPhase, MAX_SIZE_64, "%s", GET_STR_ENTRY_UNS(term_phase_names,fres->termination_phase, NUM_TERM_PHASE_NAMES));
@@ -1105,7 +1113,7 @@ int Brkt_ProcessCallDropRelease(BTLINE* pBTLine, struct args_cc hBrktArgCCLow, i
 	BT_ZERO(hBrktArgCCLow);
 	BfvCallWaitForRelease(pBTLine, &hBrktArgCCLow);
 	if (hBrktArgCCLow.res.status != BT_STATUS_OK){
-		*pnBrktErrCode = hBrktArgCCLow.res.line_status;
+		if (pnBrktErrCode) { *pnBrktErrCode = hBrktArgCCLow.res.line_status; }
 		BfvErrorMessage(pBTLine, &hBrktArgCCLow.res, &bterr);
 		snprintf(pszErrMsg, nErrMsgLen, "BfvCallWaitForRelease() { BfvErrorMessage=(%s, %s) }", bterr.short_msg, bterr.long_msg);
 		return(-1);
@@ -1194,7 +1202,9 @@ int Brkt_FaxBeginSendTiff(BTLINE* phBTLine,
 
 	if(!phBTLine) { snprintf(pszErrMsg, nErrMsgLen, "%s", "!phBTLine"); return (-1); }
 	if(!phBrktFax) { snprintf(pszErrMsg, nErrMsgLen, "%s", "!phBrktFax"); return (-1); }
+	if(!phBrktTif) { snprintf(pszErrMsg, nErrMsgLen, "%s", "!phBrktTif"); return (-1); }
 	if(!phFile) { snprintf(pszErrMsg, nErrMsgLen, "%s", "!phFile"); return (-1); }
+	if(!pszLocalId || !pszHeader) { snprintf(pszErrMsg, nErrMsgLen, "%s", "!pszLocalId or !pszHeader"); return (-1); }
 
 	
 	int nCurPage;
@@ -1234,7 +1244,7 @@ int Brkt_FaxBeginSendTiff(BTLINE* phBTLine,
 		if(phBrktFax->res.status == BT_STATUS_ERROR_HANGUP) { // //  get t.30 hangup code			
 			snprintf(pszFaxHangup, nFaxHangupLen, "%s", Brkt_GetT30HangupCode(phBrktFax->res.line_status, nFaxDir));
 		}
-		*pnBrktErrCoode = phBrktFax->res.line_status;
+		if (pnBrktErrCoode) { *pnBrktErrCoode = phBrktFax->res.line_status; }
 		BfvErrorMessage(phBTLine, &phBrktFax->res, &bterr);
 		snprintf(pszErrMsg, nErrMsgLen, "BfvFaxBeginSendTiff() { BfvErrorMessage=(%s, %s) }", bterr.short_msg, bterr.long_msg);
 		return (-1);
@@ -1246,7 +1256,7 @@ int Brkt_FaxBeginSendTiff(BTLINE* phBTLine,
 		if(phBrktFax->res.status == BT_STATUS_ERROR_HANGUP) { // //  get t.30 hangup code			
 			snprintf(pszFaxHangup, nFaxHangupLen, "%s", Brkt_GetT30HangupCode(phBrktFax->res.line_status, nFaxDir));
 		}
-		*pnBrktErrCoode = phBrktFax->res.line_status;
+		if (pnBrktErrCoode) { *pnBrktErrCoode = phBrktFax->res.line_status; }
 		BfvErrorMessage(phBTLine, &phBrktFax->res, &bterr);
 		snprintf(pszErrMsg, nErrMsgLen, "BfvFaxGetRemoteInfo() { BfvErrorMessage=(%s, %s) }", bterr.short_msg, bterr.long_msg);
 		return (-1);
@@ -1261,7 +1271,7 @@ int Brkt_FaxBeginSendTiff(BTLINE* phBTLine,
 		if(phBrktFax->res.status == BT_STATUS_ERROR_HANGUP) { // //  get t.30 hangup code			
 			snprintf(pszFaxHangup, nFaxHangupLen, "%s", Brkt_GetT30HangupCode(phBrktFax->res.line_status, nFaxDir));
 		}
-		*pnBrktErrCoode = phBrktFax->res.line_status;
+		if (pnBrktErrCoode) { *pnBrktErrCoode = phBrktFax->res.line_status; }
 
 		BfvErrorMessage(phBTLine,&phBrktFax->res,&bterr);
 		snprintf(pszErrMsg, nErrMsgLen, "BfvFaxWaitForTraining() { BfvErrorMessage=(%s, %s) }", bterr.short_msg, bterr.long_msg);
@@ -1304,8 +1314,8 @@ int Brkt_SendFaxTiff(BTLINE* phBTLine,
 	if (!pszErrMsg || nErrMsgLen <= 0) {
 		return(SENDFAX_ERROR);
 	}
-	if (!phBTLine || !phBrktFax) {
-		snprintf(pszErrMsg, nErrMsgLen, "%s", "!phBTLine or !phBrktFax");
+	if (!phBTLine || !phBrktFax || !phBrktTif || !pszLocalId) {
+		snprintf(pszErrMsg, nErrMsgLen, "%s", "!phBTLine or !phBrktFax or !phBrktTif or !pszLocalId");
 		return(SENDFAX_ERROR);
 	}
 
@@ -1326,7 +1336,7 @@ int Brkt_SendFaxTiff(BTLINE* phBTLine,
 			if(phBrktFax->res.status == BT_STATUS_ERROR_HANGUP) { // //  get t.30 hangup code			
 				if (pszFaxHangup) snprintf(pszFaxHangup, MAX_SIZE_256, "%s", Brkt_GetT30HangupCode(phBrktFax->res.line_status, nFaxDir));
 			}
-			*pnBrktErrCoode = phBrktFax->res.line_status;
+			if (pnBrktErrCoode) { *pnBrktErrCoode = phBrktFax->res.line_status; }
 			if (phBrktFax->res.status != BT_STATUS_OK) {
 				BfvErrorMessage(phBTLine, &phBrktFax->res, &bterr);
 				snprintf(pszErrMsg, nErrMsgLen, "BfvFaxNextPageTiff() { BfvErrorMessage=(%s, %s) }", bterr.short_msg, bterr.long_msg);
@@ -1361,7 +1371,7 @@ int Brkt_SendFaxTiff(BTLINE* phBTLine,
 					snprintf(pszFaxHangup, MAX_SIZE_256, "%s", Brkt_GetT30HangupCode(phBrktFax->res.line_status, nFaxDir));
 				}
 			}
-			*pnBrktErrCoode = phBrktFax->res.line_status;
+			if (pnBrktErrCoode) { *pnBrktErrCoode = phBrktFax->res.line_status; }
 			BfvErrorMessage(phBTLine, &phBrktFax->res, &bterr);
 			snprintf(pszErrMsg, nErrMsgLen, "BfvFaxSendPageTiff() { BfvErrorMessage=(%s, %s) }", bterr.short_msg, bterr.long_msg);
 			return(SENDFAX_ERROR);
@@ -1377,7 +1387,7 @@ int Brkt_SendFaxTiff(BTLINE* phBTLine,
 				snprintf(pszFaxHangup, MAX_SIZE_256, "%s", Brkt_GetT30HangupCode(phBrktFax->res.line_status, nFaxDir));
 			}
 		}
-		*pnBrktErrCoode = phBrktFax->res.line_status;
+		if (pnBrktErrCoode) { *pnBrktErrCoode = phBrktFax->res.line_status; }
 		BfvErrorMessage(phBTLine, &phBrktFax->res, &bterr);
 
 		snprintf(pszErrMsg, nErrMsgLen, "BfvFaxEndOfDocument() 실패 { status=(%d), line_status=(%d), long_msg=(%s, %s) }", 
@@ -1427,7 +1437,7 @@ int Brkt_IncommingCallReject(BTLINE* phBTLine, int nCause, int* pnBrktErrCode, c
 
 	BfvCallReject(phBTLine, &hBrktCCLow);
 	if (hBrktCCLow.res.status != BT_STATUS_OK) {	
-		*pnBrktErrCode = hBrktCCLow.res.line_status;
+		if (pnBrktErrCode) { *pnBrktErrCode = hBrktCCLow.res.line_status; }
 		BfvErrorMessage(phBTLine,&hBrktCCLow.res, &bterr);
 		snprintf(pszErrMsg, nErrMsgLen, "BfvCallReject() { BfvErrorMessage=(%s, %s) }", bterr.short_msg, bterr.long_msg);
 		return(-1);
@@ -1565,8 +1575,8 @@ int Brkt_AnswerCall(BTLINE* phBTLine, int fFaxTransportProtocol ,int* pnIsdnCaus
 	else {
 		BfvErrorMessage(phBTLine, &hBrktCCLow.res,&bterr);
 
-		*pnIsdnCause = hBrktCCLow.cause;
-		*pnSipCause = hBrktCCLow.subcause;
+		if (pnIsdnCause) { *pnIsdnCause = hBrktCCLow.cause; }
+		if (pnSipCause) { *pnSipCause = hBrktCCLow.subcause; }
 
 		snprintf(pszErrMsg, nErrMsgLen, "BfvCallWaitForAccept() { BfvErrorMessage=(%s, %s), isdn cause=(%d), sip cause=(%d)  }", 
 			bterr.short_msg, bterr.long_msg, hBrktCCLow.cause, hBrktCCLow.subcause);
@@ -1613,8 +1623,8 @@ struct args_fax* phBrktFax,
 	if (!pszErrMsg || nErrMsgLen <= 0) {
 		return(-1);
 	}
-	if (!phBTLine || !phBrktFax || !phFile) {
-		snprintf(pszErrMsg, nErrMsgLen, "%s", "!phBTLine or !phBrktFax or !phFile");
+	if (!phBTLine || !phBrktFax || !phFile || !pszLocalId) {
+		snprintf(pszErrMsg, nErrMsgLen, "%s", "!phBTLine or !phBrktFax or !phFile or !pszLocalId");
 		return(-1);
 	}
 
@@ -1636,7 +1646,7 @@ struct args_fax* phBrktFax,
 				snprintf(pszFaxHangup, MAX_SIZE_256, "%s", Brkt_GetT30HangupCode(phBrktFax->res.line_status, nFaxDir));
 			}
 		}
-		*pnBrktErrCoode = phBrktFax->res.line_status;
+		if (pnBrktErrCoode) { *pnBrktErrCoode = phBrktFax->res.line_status; }
 
 		BfvErrorMessage(NULL, &phBrktFax->res, &bterr);
 		snprintf(pszErrMsg, nErrMsgLen, "BfvFaxBeginReceive() { BfvErrorMessage=(%s, %s) }", bterr.short_msg, bterr.long_msg);
@@ -1650,7 +1660,7 @@ struct args_fax* phBrktFax,
 				snprintf(pszFaxHangup, MAX_SIZE_256, "%s", Brkt_GetT30HangupCode(phBrktFax->res.line_status, nFaxDir));
 			}
 		}
-		*pnBrktErrCoode = phBrktFax->res.line_status;
+		if (pnBrktErrCoode) { *pnBrktErrCoode = phBrktFax->res.line_status; }
 
 		BfvErrorMessage(phBTLine, &phBrktFax->res,&bterr);
 		snprintf(pszErrMsg, nErrMsgLen, "BfvFaxGetRemoteInfo() { BfvErrorMessage=(%s, %s) }", bterr.short_msg, bterr.long_msg);
@@ -1670,7 +1680,7 @@ struct args_fax* phBrktFax,
 				snprintf(pszFaxHangup, MAX_SIZE_256, "%s", Brkt_GetT30HangupCode(phBrktFax->res.line_status, nFaxDir));
 			}
 		}
-		*pnBrktErrCoode = phBrktFax->res.line_status;
+		if (pnBrktErrCoode) { *pnBrktErrCoode = phBrktFax->res.line_status; }
 
 		BfvErrorMessage(phBTLine, &phBrktFax->res,&bterr);
 		snprintf(pszErrMsg, nErrMsgLen, "BfvFaxWaitForTraining() { BfvErrorMessage=(%s, %s) }", bterr.short_msg, bterr.long_msg);
@@ -1728,7 +1738,7 @@ int Brkt_RcvFaxTiff(BTLINE* phBTLine,
 					snprintf(pszFaxHangup, MAX_SIZE_256, "%s", Brkt_GetT30HangupCode(phBrktFax->res.line_status, nFaxDir));
 				}
 			}
-			*pnBrktErrCoode = phBrktFax->res.line_status;
+			if (pnBrktErrCoode) { *pnBrktErrCoode = phBrktFax->res.line_status; }
 
 			BfvErrorMessage(phBTLine, &phBrktFax->res, &bterr);
 			snprintf(pszErrMsg, nErrMsgLen, "BfvFaxRcvPageTiff() { BfvErrorMessage=(%s, %s) }", bterr.short_msg, bterr.long_msg);
@@ -1744,7 +1754,7 @@ int Brkt_RcvFaxTiff(BTLINE* phBTLine,
 				snprintf(pszFaxHangup, MAX_SIZE_256, "%s", Brkt_GetT30HangupCode(phBrktFax->res.line_status, nFaxDir));
 			}
 		}
-		*pnBrktErrCoode = phBrktFax->res.line_status;
+		if (pnBrktErrCoode) { *pnBrktErrCoode = phBrktFax->res.line_status; }
 		BfvErrorMessage(phBTLine, &phBrktFax->res, &bterr);
 		snprintf(pszErrMsg, nErrMsgLen, "BfvFaxEndReception() { BfvErrorMessage=(%s, %s) }", bterr.short_msg, bterr.long_msg);
 		return(RCVFAX_ERROR);
@@ -1774,7 +1784,7 @@ void Brkt_FaxPagesFree(FAX_RES* pFaxRes, int* pnSuccessPages)
 	
 
 	if(!pFaxRes) { 
-		*pnSuccessPages = nPages;
+		if (pnSuccessPages) { *pnSuccessPages = nPages; }
 		return; 
 	}
 
@@ -1794,7 +1804,7 @@ void Brkt_FaxPagesFree(FAX_RES* pFaxRes, int* pnSuccessPages)
 		free(temp);
 #endif
 	}
-	*pnSuccessPages = nPages;
+	if (pnSuccessPages) { *pnSuccessPages = nPages; }
 }
 
 
@@ -1812,6 +1822,7 @@ void Brkt_FaxPagesFree(FAX_RES* pFaxRes, int* pnSuccessPages)
 ****************************************************************/
 void Brkt_DiableLoopCurrentDetect(BTLINE* phBTLine, struct args_telephone hBrktTel)
 {
+	if (!phBTLine) { return; }
 	BT_ZERO(hBrktTel);
 	BfvLoopCurrentDetectDisable(phBTLine, &hBrktTel);
 }

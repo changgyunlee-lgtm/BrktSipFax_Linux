@@ -429,6 +429,10 @@ int SelectActiveGateway(char* pszOutIp, int nIpBufSize, int* pnOutPort)
 {
 	const char* pszFuncName = "SelectActiveGateway";
 
+	if (!pszOutIp || nIpBufSize <= 0 || !pnOutPort) {
+		return -1;
+	}
+
 	int nSelected = -1;
 
 	pthread_mutex_lock(&g_csForGwList);
@@ -729,6 +733,7 @@ void* BrktIpFaxTh(void* pParam)
 	
 	BTERR bterr;
 
+	if (!pParam) { return NULL; }
 	int nIdx = *(int*)pParam;
 	if(nIdx < 0 || nIdx >= nLicenseCh) { return NULL; }
 
@@ -1287,7 +1292,7 @@ int SendFax( struct channel* pline, char* pszTifImgName, int fEcmYN, char* pszLo
 
 	int nRet;
 	
-	if(!pline) {
+	if(!pline || !pszTifImgName || !pszLocalId || !pszRemoteFaxId || nRemoteFaxIdLen <= 0 || !pnSentPages) {
 		return(SENDFAX_ERROR);
 	}
 	int nCh = pline->nIdx;
@@ -1466,7 +1471,7 @@ int ReceiveFax( struct channel* pline, char* pszTifImgName, int fEcmYN, char* ps
 
 	int nRet;
 
-	if(!pline) {
+	if(!pline || !pszTifImgName || !pszLocalId || !pszRemoteFaxId || !pnSentPageCnt) {
 		return (RCVFAX_ERROR);
 	}
 
@@ -1835,7 +1840,7 @@ int Process_OutBoundFax(struct channel* pline,
 	int nCh;
 
 
-	if(!pline) {
+	if(!pline || !pszTiffName || !pszMyTelNum || !pszDestNum || !pszLocalId) {
 		return(SENDFAX_ERROR);
 	}
 
@@ -2022,7 +2027,7 @@ int Process_InBoundFax(struct channel * pline, char* pszDnis, char* pszANI)
 
 	int nCh;
 
-	if(!pline) {
+	if(!pline || !pszDnis || !pszANI) {
 		return(RCVFAX_ERROR);
 	}
 	nCh = pline->nIdx;
