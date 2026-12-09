@@ -52,8 +52,8 @@ extern "C"
 #include "BrktFaxApi.h"
 
 
-#define USE_BRKT_DEBUG 0
-#define USE_OPTIONS_PING 1
+#define USE_BRKT_DEBUG NO
+#define USE_OPTIONS_PING YES
 
 
 
@@ -103,7 +103,7 @@ char* g_pszDir = "./Config/TestData.cfg";
 char* g_pszUserSetParmCfg = "./Config/UserSetParm.cfg";
 char* g_pszRcvFaxDir = "./RcvTif";
 
-#if(USE_OPTIONS_PING==1)
+#if(USE_OPTIONS_PING == YES)
 pthread_t g_hIPGwStateChkThread;
 int g_bIPGwStateChkThreadStarted = 0;
 #endif
@@ -151,7 +151,7 @@ void process_aoc BT_ARGS((BTLINE *lp));
 void process_call_info BT_ARGS((CALL_RES *call_res));
 
 
-int SendFax( struct channel* pline, char* pszTifImgName, int fEcmYN, char* pszLocalId, int nStartPageForSend, char* pszRemoteFaxId,  int* pnSentPages);
+int SendFax( struct channel* pline, char* pszTifImgName, int fEcmYN, char* pszLocalId, int nStartPageForSend, char* pszRemoteFaxId, const int nRemoteFaxIdLen, int* pnSentPages);
 //int ReceiveFax( BTLINE *lp, char* pszTifImgName, int fEcmYN, char* pszLocalId, char* pszRemoteFaxId, int* pnSentPageCnt, char* pszFaxHangup, char* pszErrMsg);
 int ReceiveFax( struct channel* pline, char* pszTifImgName, int fEcmYN, char* pszLocalId, char* pszRemoteFaxId, int* pnSentPageCnt);
 void GetLineState(BTLINE *lp, INT8 pnLineState, char* pszLineStateName);
@@ -191,16 +191,16 @@ void* BrktIpGWStateChkTh(void* pParam);
 void LoadGatewaysConfig(void);
 int  SelectActiveGateway(char* pszOutIp, int nIpBufSize, int* pnOutPort);
 void ApplyUserSetT30Params(struct channel* pline, int* pnOutEcmUseYN);
-int  GetUserSetFaxTransport(int nCh);
+int  GetUserSetFaxTransport(const int nCh);
 
-static void RestoreMakeCallFlag(int nCh, const char* pszCaller);
+static void RestoreMakeCallFlag(const int nCh, const char* pszCaller);
 
 void dowork(struct channel* pline);
 
 void stop_handler(int signum);
 
-void printandlog(int index, char * pszFuncName, int log_type, char *msg_str);
-void WriteLogFileAs(char * pszMy_name, char *pszMsg_str);
+void printandlog(int index, const char * pszFuncName, int log_type, const char *msg_str);
+void WriteLogFileAs(const char * pszMy_name, const char *pszMsg_str);
 void CreateDir(char* Path);
 
 
@@ -235,8 +235,7 @@ int main(void)
 
 	int nCh;
 
-	for(nCh = 0; nCh < nLicenseCh; nCh++)
-	{
+	for(nCh = 0; nCh < nLicenseCh; nCh++) {
 		g_stPort[nCh].nIdx = nCh;
 		snprintf(g_stPort[nCh].szFaxDevName, sizeof(g_stPort[nCh].szFaxDevName), "BrktCh%03d", nCh+1);
 	}
@@ -244,7 +243,7 @@ int main(void)
 	snprintf(str, sizeof(str), "\n\n\n!!!! Brkt SR140 IP Fax Start !!!!\n\n");
 	printandlog(ALL_DEVICES, pszFuncName, USER_INFO, str);
 
-#if(USE_BRKT_DEBUG == 1)
+#if(USE_BRKT_DEBUG == YES)
 	struct args_debug_mode args_debug;
 	BTERR bterr;
 
@@ -255,7 +254,7 @@ int main(void)
 	BfvDebugModeSetAdv(&args_debug);
 #endif
 
-#if(USE_OPTIONS_PING == 1)
+#if(USE_OPTIONS_PING == YES)
 	if (pthread_create(&g_hIPGwStateChkThread, NULL, BrktIpGWStateChkTh, NULL) != 0) {
 		snprintf(str, sizeof(str), "BrktIpGWStateChkTh() pthread_create failed");
 		printandlog(ALL_DEVICES, pszFuncName, BRKT_SIP_APIERR, str);
@@ -270,7 +269,7 @@ int main(void)
 	for(nCh = 0; nCh < nLicenseCh; nCh++)
 	{
 		if (pthread_create(&hFaxThread[nCh], NULL, BrktIpFaxTh, (void*)&g_stPort[nCh].nIdx) == 0) {
-			g_bFaxThreadStarted[nCh] = 1;
+			g_bFaxThreadStarted[nCh] = YES;
 			snprintf(str, sizeof(str), "BrktIpFaxTh() { hFaxThread=(0x%lx) }", (unsigned long)hFaxThread[nCh]);
 			printandlog(nCh, pszFuncName, USER_INFO, str);
 			SleepMs(200);
@@ -298,13 +297,14 @@ int main(void)
 		if (g_stPort[nCh].phBTLine != NULL) {
 			Brkt_CloseFaxDevice(g_stPort[nCh].phBTLine, g_stPort[nCh].hBrktLineAdmin);
 			snprintf(str, sizeof(str), "Brkt_CloseFaxDevice(), { phBTLine=(%p) }", (void*)g_stPort[nCh].phBTLine);
+			g_stPort[nCh].phBTLine = NULL;
 			printandlog(nCh, pszFuncName, BRKT_FAX_APICALL, str);
 		}
 	}
 
 	SleepMs(10 * 1000);
 
-#if(USE_OPTIONS_PING == 1)
+#if(USE_OPTIONS_PING == YES)
 	if (g_bIPGwStateChkThreadStarted) {
 		// BrktIpGWStateChkTh는 g_interrupted == YES 감지 시 정상 종료하므로
 		// mutex 데드락을 유발할 수 있는 pthread_cancel 대신 안전하게 join한다.
@@ -350,9 +350,10 @@ void stop_handler(int signum)
 // Config/TestData.cfg의 [GATEWAYS] 섹션에서 다중 VoIP Gateway 목록을 로드한다.
 void LoadGatewaysConfig(void)
 {
-	char str[MAX_STRING_SIZE];
-	char* pszFuncName = "LoadGatewaysConfig";
+	const char* pszFuncName = "LoadGatewaysConfig";
 
+	char str[MAX_STRING_SIZE];
+	
 	pthread_mutex_lock(&g_csForGwList);
 	memset(g_stGateways, 0, sizeof(g_stGateways));
 	g_nGatewayCount = 0;
@@ -371,6 +372,8 @@ void LoadGatewaysConfig(void)
 		if (szVal[0] == '\0') continue;
 
 		struct GatewayInfo* pGw = &g_stGateways[g_nGatewayCount];
+		if(!pGw) { continue; }
+
 		pGw->nPort = 5060;
 		pGw->nStatus = 0;
 		pGw->nPrevStatus = -1;
@@ -392,7 +395,10 @@ void LoadGatewaysConfig(void)
 	// [GATEWAYS] 섹션이 비어 있으면 기존 [INFO] DestNum에서 단일 GW 폴백 추출
 	if (g_nGatewayCount == 0) {
 		char szDestCfg[MAX_SIZE_128];
+
+		memset(szDestCfg, 0x00, sizeof(szDestCfg));
 		GetPrivateProfileString("INFO", "DestNum", pszDestNum, szDestCfg, sizeof(szDestCfg), g_pszDir);
+
 		char* pAt = strchr(szDestCfg, '@');
 		struct GatewayInfo* pGw = &g_stGateways[0];
 		pGw->nPort = 5060;
@@ -421,6 +427,8 @@ void LoadGatewaysConfig(void)
 // 반환값: 선택된 GW 인덱스 (0 이상), 모든 GW가 DOWN이면 -1
 int SelectActiveGateway(char* pszOutIp, int nIpBufSize, int* pnOutPort)
 {
+	const char* pszFuncName = "SelectActiveGateway";
+
 	int nSelected = -1;
 
 	pthread_mutex_lock(&g_csForGwList);
@@ -496,9 +504,11 @@ static unsigned ParseScanTimeMacro(int nScanMs)
 
 void ApplyUserSetT30Params(struct channel* pline, int* pnOutEcmUseYN)
 {
+	char* pszFuncName = "ApplyUserSetT30Params";
+
 	char str[MAX_STRING_SIZE];
 	char szErrMsg[256];
-	char* pszFuncName = "ApplyUserSetT30Params";
+	
 
 	if (!pline || !pline->phBTLine) return;
 
@@ -532,7 +542,7 @@ void ApplyUserSetT30Params(struct channel* pline, int* pnOutEcmUseYN)
 
 	memset(szErrMsg, 0x00, sizeof(szErrMsg));
 	int nRet = Brkt_SetT30ParamEx(pline->phBTLine, pline->hBrktT30,
-		uBitRate, uMod, uComp, uScanTime, (unsigned)nIafBitRate, nTxLevel, nRxLevel, szErrMsg);
+		uBitRate, uMod, uComp, uScanTime, (unsigned)nIafBitRate, nTxLevel, nRxLevel, szErrMsg, sizeof(szErrMsg));
 	if (nRet < 0) {
 		snprintf(str, sizeof(str), "Brkt_SetT30ParamEx() Err { szErrMsg=(%s) }", szErrMsg);
 		printandlog(nCh, pszFuncName, BRKT_FAX_APIERR, str);
@@ -544,11 +554,12 @@ void ApplyUserSetT30Params(struct channel* pline, int* pnOutEcmUseYN)
 }
 
 // Config/UserSetParm.cfg에서 호별 팩스 전송 프로토콜(DEFAULT / RTP_PREFERRED / RTP_ONLY)을 읽는다.
-int GetUserSetFaxTransport(int nCh)
+int GetUserSetFaxTransport(const int nCh)
 {
+	char* pszFuncName = "GetUserSetFaxTransport";
+
 	char str[MAX_STRING_SIZE];
 	char szTransport[32];
-	char* pszFuncName = "GetUserSetFaxTransport";
 	int nMode = FAX_TRANSPORT_PROTOCOL_DEFAULT;
 
 	GetPrivateProfileString("T30_PARAMS", "FaxTransport", "DEFAULT", szTransport, sizeof(szTransport), g_pszUserSetParmCfg);
@@ -570,9 +581,9 @@ int GetUserSetFaxTransport(int nCh)
 // 등록된 여러 단독 VoIP Gateway의 상태를 SIP OPTIONS로 주기적으로 확인한다.
 void* BrktIpGWStateChkTh(void* pParam)
 {
-	char str[MAX_STRING_SIZE];
-	char* pszFuncName = "BrktIpGWStateChkTh";
+	const char* pszFuncName = "BrktIpGWStateChkTh";
 
+	char str[MAX_STRING_SIZE];
 	char szMyCfg[MAX_SIZE_128];
 	char szLocalIp[64] = "192.168.0.81";
 	unsigned int nCSeq = 1;
@@ -712,9 +723,10 @@ void* BrktIpGWStateChkTh(void* pParam)
 
 void* BrktIpFaxTh(void* pParam)
 {
-	char str[MAX_STRING_SIZE];
-	char* pszFuncName = "BrktIpFaxTh";
+	const char* pszFuncName = "BrktIpFaxTh";
 
+	char str[MAX_STRING_SIZE];
+	
 	BTERR bterr;
 
 	int nIdx = *(int*)pParam;
@@ -762,32 +774,41 @@ void* BrktIpFaxTh(void* pParam)
 
 void Process_InCall_Info(CALL_RES *call_res, char* pszAni, char* pszDnis)
 {
+	if(!call_res) { return; }
+
 	if (strlen(call_res->called_party_number)) {
 		printf("Called party number: \"%s\"\n", call_res->called_party_number);
 		safe_strcpy(pszDnis, MAX_DID, call_res->called_party_number);
 	}
-	if (strlen(call_res->called_party_subaddress))
-		printf("Called party subaddress: \"%s\"\n",
-		call_res->called_party_subaddress);
+
+	if (strlen(call_res->called_party_subaddress)) {
+		printf("Called party subaddress: \"%s\"\n", call_res->called_party_subaddress);
+	}
+		
 	if (strlen(call_res->calling_party_number)) {
 		printf("Calling party number: \"%s\"\n", call_res->calling_party_number);
 		safe_strcpy(pszAni, MAX_DID, call_res->calling_party_number);
 	}
-	if (strlen(call_res->calling_party_subaddress))
-		printf("Calling party subaddress: \"%s\"\n",
-		call_res->calling_party_subaddress);
-	if (strlen(call_res->redir_number))
-		printf("Redirection number: \"%s\", reason %X\n",
-		call_res->redir_number, call_res->redir_reason);
-	if (strlen(call_res->sip_call_id))
-		printf("SIP Call-ID: \"%s\"\n",
-		call_res->sip_call_id);
+
+	if (strlen(call_res->calling_party_subaddress)) {
+		printf("Calling party subaddress: \"%s\"\n", call_res->calling_party_subaddress);
+	}
+
+	if (strlen(call_res->redir_number)) {
+		printf("Redirection number: \"%s\", reason %X\n", call_res->redir_number, call_res->redir_reason);
+	}
+
+	if (strlen(call_res->sip_call_id)) {
+		printf("SIP Call-ID: \"%s\"\n",	call_res->sip_call_id);
+	}
 }
 
 
 // Glare(동시 착/발신 충돌) 발생 시 발신 요청 FLAG를 1 복원하여 재시도할 수 있게 한다.
-static void RestoreMakeCallFlag(int nCh, const char* pszCaller)
+static void RestoreMakeCallFlag(const int nCh, const char* pszCaller)
 {
+	const char*  pszFuncName = "RestoreMakeCallFlag";
+
 	char str[MAX_STRING_SIZE];
 	char szFlag[16];
 
@@ -804,13 +825,15 @@ static void RestoreMakeCallFlag(int nCh, const char* pszCaller)
 
 void dowork(struct channel* pline)
 {
+	const char* pszFuncName = "dowork";
+
 	if(!pline) {
 		printf("dowork() !pline");
 		exit(0);
 	}
 
 	char str[MAX_STRING_SIZE];
-	char* pszFuncName = "dowork";
+	
 
 	int nCh;
 
@@ -868,14 +891,13 @@ void dowork(struct channel* pline)
 
 
 	int nWaitAlertTimeOut = 30;
-
 	int nWaitRingTimeOut = 500; // 수신 대기 중 500ms 주기로 발신 요청 확인
 
 	int nThisCallType;
 
 	nCh = pline->nIdx;
     
-	pline->nMakecallActive = 0;
+	pline->nMakecallActive = NO;
 
 
 	
@@ -886,7 +908,7 @@ void dowork(struct channel* pline)
 
    
 	memset(szErrMsg, 0x00, sizeof(szErrMsg));
-	nRet = Brkt_ResetLineDev(pline->phBTLine, pline->hBrktLineAdmin, szErrMsg);
+	nRet = Brkt_ResetLineDev(pline->phBTLine, pline->hBrktLineAdmin, szErrMsg, sizeof(szErrMsg));
 	if(nRet) {
 		snprintf(str, sizeof(str), "Brkt_ResetLineDev() Err { szErrMsg=(%s) }", szErrMsg);
 		printandlog(nCh, pszFuncName, BRKT_FAX_APIERR, str);
@@ -931,7 +953,7 @@ void dowork(struct channel* pline)
 	
 	// 수신 대기 루프 진입 전 정적 링 감지(RING_STATIC_ON) 1회 설정
 	memset(szErrMsg, 0x00, sizeof(szErrMsg));
-	nRet = Brkt_SetRingDetect(pline->phBTLine, pline->hBrktCCLow, &nBrktErrCode, szErrMsg);
+	nRet = Brkt_SetRingDetect(pline->phBTLine, pline->hBrktCCLow, &nBrktErrCode, szErrMsg, sizeof(szErrMsg));
 	if(nRet < 0) {
 		snprintf(str, sizeof(str), "Brkt_SetRingDetect() Err { nBrktErrCode=(%d), szErrMsg=(%s) }", nBrktErrCode, szErrMsg);
 		printandlog(nCh, pszFuncName, BRKT_FAX_APIERR, str);
@@ -944,14 +966,14 @@ void dowork(struct channel* pline)
 	{
 		if(g_interrupted == YES) { return; }
 
-		Brkt_GetCallState(pline->phBTLine, pline->hBrktCCLow ,&nCallState, szCallStateStr, szCallStateErrMsg);
+		Brkt_GetCallState(pline->phBTLine, pline->hBrktCCLow, &nCallState, szCallStateStr, sizeof(szCallStateStr), szCallStateErrMsg, sizeof(szCallStateErrMsg));
 		if(nCallState == BST_IDLE || nCallState == BST_WAIT_FOR_CALL ) {
 			//발신을 위한 설정이 있는지 확인하기 위한 예시
 			pthread_mutex_lock(&g_csForOutDial);
 			
 			nRet = GetPrivateProfileInt("MAKECALL", "FLAG", 0, g_pszDir);
 			if(nRet) {
-				pline->nMakecallActive = 1;
+				pline->nMakecallActive = YES;
 				nRet--;
 				char szReminFaxCnt[16]; // 발신 대기중인 콜
 				memset(szReminFaxCnt, 0x00, sizeof(szReminFaxCnt));
@@ -964,17 +986,17 @@ void dowork(struct channel* pline)
 			pthread_mutex_unlock(&g_csForOutDial);
 		}
 
-		if(pline->nMakecallActive == 1) {
-			pline->nMakecallActive = 0;
+		if(pline->nMakecallActive == YES) {
+			pline->nMakecallActive = NO;
 
 			// 발신 전환 직전 정적 링 감지 해제 및 착신 충돌(Glare) 재확인
 			memset(szErrMsg, 0x00, sizeof(szErrMsg));
-			if (Brkt_ClearRingDetect(pline->phBTLine, pline->hBrktCCLow, &nBrktErrCode, szErrMsg) < 0) {
+			if (Brkt_ClearRingDetect(pline->phBTLine, pline->hBrktCCLow, &nBrktErrCode, szErrMsg, sizeof(szErrMsg)) < 0) {
 				snprintf(str, sizeof(str), "Brkt_ClearRingDetect() Warn { nBrktErrCode=(%d), szErrMsg=(%s) }", nBrktErrCode, szErrMsg);
 				printandlog(nCh, pszFuncName, BRKT_SIP_MISC, str);
 			}
 
-			Brkt_GetCallState(pline->phBTLine, pline->hBrktCCLow, &nCallState, szCallStateStr, szCallStateErrMsg);
+			Brkt_GetCallState(pline->phBTLine, pline->hBrktCCLow, &nCallState, szCallStateStr, sizeof(szCallStateStr), szCallStateErrMsg, sizeof(szCallStateErrMsg));
 			if (nCallState == BST_CALL_DETECTED) {
 				snprintf(str, sizeof(str), "Glare detected before outbound dial (state=%s) -> prioritize inbound & restore MAKECALL", szCallStateStr);
 				printandlog(nCh, pszFuncName, BRKT_SIP_MISC, str);
@@ -989,7 +1011,7 @@ void dowork(struct channel* pline)
 		}
 			
 		
-		nRet = Brkt_WaitCall(pline->phBTLine, pline->hBrktCCLow, nWaitRingTimeOut, szAni, szDnis, szSipCallId, szErrMsg);
+		nRet = Brkt_WaitCall(pline->phBTLine, pline->hBrktCCLow, nWaitRingTimeOut, szAni, szDnis, szSipCallId, szErrMsg, sizeof(szErrMsg));
 		if(nRet == WAITCALL_TIMEOUT)  {
 			wait_time = time(NULL);
 			snprintf(str, sizeof(str), "Brkt_WaitCall() { WAITCALL_TIMEOUT=(%dms) }", nWaitRingTimeOut);
@@ -1026,6 +1048,7 @@ void dowork(struct channel* pline)
 				printandlog(nCh, pszFuncName, BRKT_SIP_APIERR, str);
 				return;
 			}
+
 			char szFullDest[MAX_SIZE_128];
 			if (nGwPort == 5060) {
 				snprintf(szFullDest, sizeof(szFullDest), "%s@%s", szDestNum, szGwIp);
@@ -1071,7 +1094,7 @@ void dowork(struct channel* pline)
 
 	//sprintf ("회선 정리 시도");	
 
-	nRet = Brkt_ProcessCallDropRelease(pline->phBTLine, pline->hBrktCCLow , &nBrktErrCode, szErrMsg);
+	nRet = Brkt_ProcessCallDropRelease(pline->phBTLine, pline->hBrktCCLow, &nBrktErrCode, szErrMsg, sizeof(szErrMsg));
 	if(nRet < 0) {
 		snprintf(str, sizeof(str), "Brkt_ProcessCallDropRelease() Err { nBrktErrCode=(%d), szErrMsg=(%s) }", nBrktErrCode, szErrMsg);	
 		printandlog(nCh, pszFuncName, BRKT_FAX_APIERR, str);
@@ -1086,7 +1109,7 @@ void dowork(struct channel* pline)
 
 void Process_BrktRessult(struct channel* pline)
 {
-	char* pszFuncName = "Process_BrktRessult";
+	const char* pszFuncName = "Process_BrktRessult";
 
 	if(!pline) {
 		printf("Process_BrktRessult() !pline \n");
@@ -1102,7 +1125,7 @@ void Process_BrktRessult(struct channel* pline)
 	int nLineState;
 	char szLineState[128];
 	memset(szLineState, 0x00, sizeof(szLineState));
-	Brkt_GetLineState(pline->phBTLine, &nLineState, szLineState);
+	Brkt_GetLineState(pline->phBTLine, &nLineState, szLineState, sizeof(szLineState));
 
 	snprintf(str, sizeof(str), "GetLineState: { nLineState=(%d : %s)", nLineState, szLineState);
 	printandlog(nCh, pszFuncName, BRKT_FAX_APICALL, str);
@@ -1143,7 +1166,7 @@ void Process_BrktRessult(struct channel* pline)
 ****************************************************************/
 void CbIpGwNotify(BTLINE* phBrktAudoioCodesGWBTLine, unsigned int nNotifyType, struct args_ipcallcontrol_notify* phBrktIpccNotify)
 {
-	char* pszFuncName = "CbIpGwNotify";
+	const char* pszFuncName = "CbIpGwNotify";
 
 	char str[MAX_STRING_SIZE];
 
@@ -1240,12 +1263,10 @@ void process_aoc(BTLINE *lp)
 *	   EDITOR 		: CGLEE
 * MODIFY DATE 	    : 2024.01.26
 ****************************************************************/
-int SendFax( struct channel* pline, char* pszTifImgName, int fEcmYN, char* pszLocalId, int nStartPageForSend, char* pszRemoteFaxId, int* pnSentPages)
+int SendFax( struct channel* pline, char* pszTifImgName, int fEcmYN, char* pszLocalId, int nStartPageForSend, char* pszRemoteFaxId, const int nRemoteFaxIdLen, int* pnSentPages)
 {
-	//struct args_tiff hBrktTif;
-	//struct args_fax hBrktFax;
-	// 
-	char* pszFuncName = "SendFax";
+	const char* pszFuncName = "SendFax";
+
 	char str[MAX_STRING_SIZE];
 	
 	TFILE* phFile;
@@ -1275,7 +1296,7 @@ int SendFax( struct channel* pline, char* pszTifImgName, int fEcmYN, char* pszLo
 
 	// 발송할 tiff의 총 page를 구한다.
 	memset(szErrMsg, 0x00, sizeof(szErrMsg));
-	nPageCntOfTiff = Brkt_GetPageCntOfTiff(pszTifImgName, szErrMsg);
+	nPageCntOfTiff = Brkt_GetPageCntOfTiff(pszTifImgName, szErrMsg, sizeof(szErrMsg));
 	if(nPageCntOfTiff <=0 ) {
 		snprintf(str, sizeof(str), "GetPageCntOfTiff(%s) { szErrMsg=(%s) }", pszTifImgName, szErrMsg);
 		printandlog(nCh, pszFuncName, BRKT_FAX_APIERR, str);
@@ -1286,7 +1307,7 @@ int SendFax( struct channel* pline, char* pszTifImgName, int fEcmYN, char* pszLo
 
 	// 발송을 위해 tiff를 open한다.
 	memset(szErrMsg, 0x00, sizeof(szErrMsg));
-	phFile = Brkt_OpenTiff(pline->hBrktTif, pszTifImgName, FILE_OPEN_READ, szErrMsg);
+	phFile = Brkt_OpenTiff(pline->hBrktTif, pszTifImgName, FILE_OPEN_READ, szErrMsg, sizeof(szErrMsg));
 	if(!phFile) {
 		snprintf(str, sizeof(str), "Brkt_OpenTiff(%s) { szErrMsg=(%s) }", pszTifImgName, szErrMsg);
 		printandlog(nCh, pszFuncName, BRKT_FAX_APIERR, str);
@@ -1297,9 +1318,27 @@ int SendFax( struct channel* pline, char* pszTifImgName, int fEcmYN, char* pszLo
 
 	memset(szErrMsg, 0x00, sizeof(szErrMsg));
 	memset(szFaxHangup, 0x00, sizeof(szFaxHangup));
+	
+	// Header를 설정한다. 
 	snprintf(szHeader, sizeof(szHeader), "%s :  %%y-%%m-%%d %%H:%%M, page %%P", pszLocalId);
+	
 	BT_ZERO(pline->hBrktFax);
-	nRet = Brkt_FaxBeginSendTiff(pline->phBTLine, &pline->hBrktFax, &pline->hBrktTif, phFile, pszLocalId, szHeader, fEcmYN, nStartPageForSend, nPageCntOfTiff, pszRemoteFaxId, szFaxHangup, &nBrktErrCode, szErrMsg);
+	nRet = Brkt_FaxBeginSendTiff(pline->phBTLine, 
+		&pline->hBrktFax, 
+		&pline->hBrktTif, 
+		phFile, 
+		pszLocalId, 
+		szHeader, 
+		fEcmYN, 
+		nStartPageForSend, 
+		nPageCntOfTiff, 
+		pszRemoteFaxId, 
+		nRemoteFaxIdLen,
+		szFaxHangup,
+		sizeof(szFaxHangup),
+		&nBrktErrCode, 
+		szErrMsg, 
+		sizeof(szErrMsg));
 	if(nRet < 0) {
 		snprintf(str, sizeof(str), "Brkt_FaxBeginSendTiff() { nBrktErrCode=(%d),  szErrMsg=(%s), szFaxHangup=(%s) }", nBrktErrCode, szErrMsg, szFaxHangup);
 		printandlog(nCh, pszFuncName, BRKT_FAX_APIERR, str);
@@ -1352,7 +1391,7 @@ int SendFax( struct channel* pline, char* pszTifImgName, int fEcmYN, char* pszLo
 		pszLocalId, nStartPageForSend, nPageCntOfTiff );
 	printandlog(nCh, pszFuncName, BRKT_FAX_APICALL, str);
 
-	nRet = Brkt_SendFaxTiff(pline->phBTLine, &pline->hBrktFax, &pline->hBrktTif, pszLocalId, nStartPageForSend, nPageCntOfTiff, szFaxHangup, &nBrktErrCode, szErrMsg);
+	nRet = Brkt_SendFaxTiff(pline->phBTLine, &pline->hBrktFax, &pline->hBrktTif, pszLocalId, nStartPageForSend, nPageCntOfTiff, szFaxHangup, &nBrktErrCode, szErrMsg, sizeof(szErrMsg));
 	if(nRet == SENDFAX_ERROR) {
 		snprintf(str, sizeof(str), "Brkt_SendFaxTiff() { nBrktErrCode=(%d), szErrMsg=(%s), szFaxHangup=(%s) }", nBrktErrCode, szErrMsg, szFaxHangup);
 		printandlog(nCh, pszFuncName, BRKT_FAX_APIERR, str);
@@ -1435,7 +1474,7 @@ int ReceiveFax( struct channel* pline, char* pszTifImgName, int fEcmYN, char* ps
 
 	// 발송을 위해 tiff를 open한다.
 	memset(szErrMsg, 0x00, sizeof(szErrMsg));
-	phFile = Brkt_OpenTiff(pline->hBrktTif, pszTifImgName, FILE_OPEN_WRITE, szErrMsg);
+	phFile = Brkt_OpenTiff(pline->hBrktTif, pszTifImgName, FILE_OPEN_WRITE, szErrMsg, sizeof(szErrMsg));
 	if(!phFile) {
 		snprintf(str, sizeof(str), "Brkt_OpenTiff(%s) { szErrMsg=(%s) }", pszTifImgName, szErrMsg);
 		printandlog(nCh, pszFuncName, BRKT_FAX_APIERR, str);
@@ -1446,7 +1485,7 @@ int ReceiveFax( struct channel* pline, char* pszTifImgName, int fEcmYN, char* ps
 
 	
 	BT_ZERO(pline->hBrktFax);
-	nRet = Brkt_FaxBeginRcvTiff(pline->phBTLine, &pline->hBrktFax, phFile, pszLocalId, fEcmYN, pszRemoteFaxId, szFaxHangup, &nBrktErrCode, szErrMsg);
+	nRet = Brkt_FaxBeginRcvTiff(pline->phBTLine, &pline->hBrktFax, phFile, pszLocalId, fEcmYN, pszRemoteFaxId, szFaxHangup, &nBrktErrCode, szErrMsg, sizeof(szErrMsg));
 	if(nRet < 0) {
 		snprintf(str, sizeof(str), "Brkt_FaxBeginRcvTiff() { nBrktErrCode=(%d),  szErrMsg=(%s), szFaxHangup=(%s) }", nBrktErrCode, szErrMsg, szFaxHangup);
 		printandlog(nCh, pszFuncName, BRKT_FAX_APIERR, str);
@@ -1496,7 +1535,7 @@ int ReceiveFax( struct channel* pline, char* pszTifImgName, int fEcmYN, char* ps
 	snprintf(str, sizeof(str), "Brkt_RcvFaxTiff() { phFile=(%p) }", (void*)phFile);
 	printandlog(nCh, pszFuncName, BRKT_FAX_APICALL, str);
 	
-	nRet = Brkt_RcvFaxTiff(pline->phBTLine, &pline->hBrktFax, phFile, szFaxHangup, &nBrktErrCode, szErrMsg);
+	nRet = Brkt_RcvFaxTiff(pline->phBTLine, &pline->hBrktFax, phFile, szFaxHangup, &nBrktErrCode, szErrMsg, sizeof(szErrMsg));
 	if(nRet == RCVFAX_ERROR) {
 		snprintf(str, sizeof(str), "Brkt_RcvFaxTiff() { nBrktErrCode=(%d), szErrMsg=(%s), szFaxHangup=(%s) }", nBrktErrCode, szErrMsg, szFaxHangup);
 		printandlog(nCh, pszFuncName, BRKT_FAX_APIERR, str);
@@ -1805,7 +1844,7 @@ int Process_OutBoundFax(struct channel* pline,
 	int fFaxTrasportProtocol = GetUserSetFaxTransport(nCh);
 	int nWaitAlertTimeOut = 30;
 	memset(szErrMsg, 0x00, sizeof(szErrMsg));
-	nRet = Brkt_FaxMakeCall(pline->phBTLine, pline->hBrktCCLow, fFaxTrasportProtocol, pszMyTelNum, pszDestNum, nWaitAlertTimeOut, &nIsdnCause, &nSipCause, &nBrktErrCode, szErrMsg);
+	nRet = Brkt_FaxMakeCall(pline->phBTLine, pline->hBrktCCLow, fFaxTrasportProtocol, pszMyTelNum, pszDestNum, nWaitAlertTimeOut, &nIsdnCause, &nSipCause, &nBrktErrCode, szErrMsg, sizeof(szErrMsg));
 	if(nRet < 0) {
 		snprintf(str, sizeof(str), "Brkt_FaxMakeCall() { nBrktErrCode=(%d), szErrMsg=(%s) }", nBrktErrCode, szErrMsg );
 		printandlog(nCh, pszFuncName, BRKT_SIP_APIERR, str);
@@ -1826,7 +1865,7 @@ int Process_OutBoundFax(struct channel* pline,
 	memset(szCallStateStr, 0x00, sizeof(szCallStateStr));	
 	memset(szCallStateErrMsg, 0x00, sizeof(szCallStateErrMsg));
 
-	Brkt_GetCallState(pline->phBTLine, pline->hBrktCCLow, &nCallState, szCallStateStr, szCallStateErrMsg);
+	Brkt_GetCallState(pline->phBTLine, pline->hBrktCCLow, &nCallState, szCallStateStr, sizeof(szCallStateStr), szCallStateErrMsg, sizeof(szCallStateErrMsg));
 	snprintf(str, sizeof(str),  "\t Brkt_GetCallState() { nCallState=(%d), szCallStateStr=(%s), szCallStateErrMsg=(%s) }", 
 		nCallState, szCallStateStr, szCallStateErrMsg );
 	printandlog(nCh, pszFuncName, BRKT_SIP_MISC, str);
@@ -1834,7 +1873,7 @@ int Process_OutBoundFax(struct channel* pline,
 	// BfvCallSetup 직후 바로 BfvCallWaitForComplete()로 200 OK 연결 대기
 	nWaitFaxConnectTimeOut = 30;
 	memset(szErrMsg, 0x00, sizeof(szErrMsg));
-	nRet = Brkt_WaitFaxCallConnect(pline->phBTLine, pline->hBrktCCLow, nWaitFaxConnectTimeOut, &nBrktErrCode, szErrMsg);
+	nRet = Brkt_WaitFaxCallConnect(pline->phBTLine, pline->hBrktCCLow, nWaitFaxConnectTimeOut, &nBrktErrCode, szErrMsg, sizeof(szErrMsg));
 	if(nRet == MAKECALL_ERR) {
 		snprintf(str, sizeof(str), "Brkt_WaitFaxCallConnect() { nBrktErrCode=(%d), szErrMsg=(%s) }", nBrktErrCode, szErrMsg );
 		printandlog(nCh, pszFuncName, BRKT_SIP_APIERR, str);
@@ -1938,7 +1977,7 @@ int Process_OutBoundFax(struct channel* pline,
 	int nSentPages;
 	memset(szFaxHangup, 0x00, sizeof(szFaxHangup));
 	memset(szErrMsg, 0x00, sizeof(szErrMsg));
-	nRet = SendFax( pline, pszTiffName, nEcmUseYN, pszLocalId, nStartPageForSend, szRemoteFaxId, &nSentPages);
+	nRet = SendFax( pline, pszTiffName, nEcmUseYN, pszLocalId, nStartPageForSend, szRemoteFaxId, sizeof(szRemoteFaxId), &nSentPages);
 	if(nRet == SENDFAX_ERROR) {
 		snprintf(str, sizeof(str), "SendFax() { szRemoteFaxId=(%s) }", szRemoteFaxId);
 		printandlog(nCh, pszFuncName, BRKT_FAX_APIERR, str);
@@ -1996,7 +2035,7 @@ int Process_InBoundFax(struct channel * pline, char* pszDnis, char* pszANI)
 	if(strcmp(pszDnis, "12345") == 0) { 
 		// 수신 거부 did이면  호 종료
 		memset(szErrMsg, 0x00, sizeof(szErrMsg));
-		nRet = Brkt_IncommingCallReject(pline->phBTLine, UNALOCATE_NUM, &nBrktErrCode,  szErrMsg);
+		nRet = Brkt_IncommingCallReject(pline->phBTLine, UNALOCATE_NUM, &nBrktErrCode, szErrMsg, sizeof(szErrMsg));
 		if(nRet < 0) {
 			snprintf(str, sizeof(str), "Brkt_IncommingCallReject() { nBrktErrCode=(%d),  cause= UNALOCATE_NUM }", nBrktErrCode);
 			printandlog(nCh, pszFuncName, BRKT_SIP_APIERR, str);
@@ -2013,7 +2052,7 @@ int Process_InBoundFax(struct channel * pline, char* pszDnis, char* pszANI)
 
 	snprintf(str, sizeof(str), "Brkt_AnswerCall() { fFaxTransportProtocol=(%d) }", fFaxTransportProtocol);
 	printandlog(nCh, pszFuncName, BRKT_FAX_APICALL, str);
-	nRet = Brkt_AnswerCall(pline->phBTLine, fFaxTransportProtocol, &nIsdnCause,  &nSipCause, szErrMsg);
+	nRet = Brkt_AnswerCall(pline->phBTLine, fFaxTransportProtocol, &nIsdnCause, &nSipCause, szErrMsg, sizeof(szErrMsg));
 	if(nRet == ANSWERCALL_ERR) {
 		snprintf(str, sizeof(str), "Brkt_AnswerCall() { szErrMsg=(%s) }", szErrMsg);
 		printandlog(nCh, pszFuncName, BRKT_SIP_APIERR, str);
@@ -2172,7 +2211,7 @@ void Process_CallPAnalysis(struct channel* pline)
  *	 RETURNS: NA
  ********************************************************************************/
 
-void printandlog(int index, char * pszFuncName, int log_type, char *msg_str)
+void printandlog(int index, const char * pszFuncName, int log_type, const char *msg_str)
 {	
 	struct tm			tm_now;
 	struct timeval		tv;
@@ -2338,7 +2377,7 @@ void printandlog(int index, char * pszFuncName, int log_type, char *msg_str)
 //		OUTPUT : None
 //	   RETURNS : None
 //=========================================================================
-void WriteLogFileAs(char * pszMy_name, char *pszMsg_str)
+void WriteLogFileAs(const char * pszMy_name, const char *pszMsg_str)
 {
 	FILE	*log_fp; // log 파일
 
