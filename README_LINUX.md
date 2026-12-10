@@ -42,6 +42,10 @@ Windows VS2010 프로젝트(`BrktSipFax_windows_20240320`)를 **Rocky Linux 9.x 
    - `BrktIpFaxTh`의 `sprintf("BfvLineAttach: %s", ...)` 버퍼 누락 크래시 버그를 수정하고, `szErrMsg`/`szFaxHangup` 버퍼 크기를 `MAX_SIZE_256`으로 통일했습니다.
    - `volatile sig_atomic_t g_interrupted`, async-signal-safe `stop_handler()`, `pthread_cancel` 제거(mutex 데드락 방지), `printandlog()` 인덱스 범위 검증을 적용했습니다.
    - `Makefile`에 `-D_FORTIFY_SOURCE=2`, `-fstack-protector-strong`, `-Wformat -Wformat-security`, `-Wl,-z,relro,-z,now` 컴파일/링크 보안 옵션을 활성화했습니다.
+7. **비동기 TCP JSON 발신 인터페이스 및 장애 복구 후처리 (`FaxSocketIf.h` / `FaxSocketIf.cpp`)**
+   - `Config/TestData.cfg` `[SOCKET]` 설정(`ListenPort = 9100`, `RecoveryDir = ./Recovery`)으로 비동기 TCP 서버를 구동합니다.
+   - `\n` 구분 JSON(NDJSON)으로 `REQ`(`fax_id`, `caller_num`, `callee_num`, `tiff_file`, `start_page`)를 수신해 즉시 `ACK`를 회신하고, 발신 완료 시 비동기로 `RES`를 전송합니다.
+   - **장애/종료 복구**: 접수된 건은 `Recovery/inflight_jobs.jsonl`에 기록(`fsync`)되며, 프로그램 비정상 종료 후 재기동 시 미완료 건을 `FAIL (INTERRUPTED_BY_RESTART, recovered:1)`로 `Recovery/pending_results.jsonl`에 자동 전환합니다. 클라이언트 재접속 시(또는 `{"type":"SYNC"}` 요청 시) 미전송/복구 결과를 모두 자동 재전송하여 후처리 업데이트를 보장합니다.
 
 ---
 

@@ -50,6 +50,7 @@ extern "C"
 #include "linux_compat.h"
 #include "global_param.h"
 #include "BrktFaxApi.h"
+#include "FaxSocketIf.h"
 
 
 #define USE_BRKT_DEBUG NO
@@ -178,7 +179,9 @@ int Process_OutBoundFax(struct channel* pline,
 	char* pszLocalId,
 	int nStartPageForSend,
 	int nEcmUseYN,
-	char* pszRemoteFaxId);
+	char* pszRemoteFaxId,
+	struct OutFaxResult* pOutRes = NULL,
+	int* pbCallCollision = NULL);
 
 int Process_InBoundFax(struct channel* pline, char* pszMyTelNum, char* pszDestNum);
 
@@ -266,6 +269,17 @@ int main(void)
 	}
 #endif
 
+	int nSockEnable = GetPrivateProfileInt("SOCKET", "Enable", 1, g_pszDir);
+	if (nSockEnable) {
+		int nSockPort = GetPrivateProfileInt("SOCKET", "ListenPort", 9100, g_pszDir);
+		char szRecoveryDir[256];
+		GetPrivateProfileString("SOCKET", "RecoveryDir", "./Recovery", szRecoveryDir, sizeof(szRecoveryDir), g_pszDir);
+		if (FaxSock_Init(nSockPort, szRecoveryDir) < 0) {
+			snprintf(str, sizeof(str), "FaxSock_Init(port=%d, dir=%s) failed", nSockPort, szRecoveryDir);
+			printandlog(ALL_DEVICES, pszFuncName, BRKT_SIP_APIERR, str);
+		}
+	}
+
 	for(nCh = 0; nCh < nLicenseCh; nCh++)
 	{
 		if (pthread_create(&hFaxThread[nCh], NULL, BrktIpFaxTh, (void*)&g_stPort[nCh].nIdx) == 0) {
@@ -329,6 +343,8 @@ int main(void)
 			printandlog(nCh, pszFuncName, USER_INFO, str);
 		}
 	}
+
+	FaxSock_Shutdown();
 
 	pthread_mutex_destroy(&g_csForOutDial);
 	pthread_mutex_destroy(&g_csForLog);
@@ -966,6 +982,10 @@ void dowork(struct channel* pline)
 		return;
 	}
 
+	struct OutFaxJob stSockJob;
+	memset(&stSockJob, 0, sizeof(stSockJob));
+	int bIsSocketJob = 0;
+
 	nWaitCallFlag = 0;
 	for(;;)
 	{
@@ -973,22 +993,33 @@ void dowork(struct channel* pline)
 
 		Brkt_GetCallState(pline->phBTLine, pline->hBrktCCLow, &nCallState, szCallStateStr, sizeof(szCallStateStr), szCallStateErrMsg, sizeof(szCallStateErrMsg));
 		if(nCallState == BST_IDLE || nCallState == BST_WAIT_FOR_CALL ) {
-			//발신을 위한 설정이 있는지 확인하기 위한 예시
-			pthread_mutex_lock(&g_csForOutDial);
-			
-			nRet = GetPrivateProfileInt("MAKECALL", "FLAG", 0, g_pszDir);
-			if(nRet) {
+			// 1. 비동기 TCP 소켓 발신 큐 우선 확인
+			if (FaxSock_PopJob(&stSockJob)) {
+				bIsSocketJob = 1;
 				pline->nMakecallActive = YES;
-				nRet--;
-				char szReminFaxCnt[16]; // 발신 대기중인 콜
-				memset(szReminFaxCnt, 0x00, sizeof(szReminFaxCnt));
-				snprintf(szReminFaxCnt, sizeof(szReminFaxCnt), "%d", nRet);
-				WritePrivateProfileString("MAKECALL", "FLAG", szReminFaxCnt, g_pszDir);
-
-				snprintf(str, sizeof(str), "szReminFaxCnt=(%s)", szReminFaxCnt);
+				snprintf(str, sizeof(str), "Popped socket job { fax_id=(%s), callee=(%s), start_page=(%d) }",
+					stSockJob.szFaxId, stSockJob.szCalleeNum, stSockJob.nStartPage);
 				printandlog(nCh, pszFuncName, USER_INFO, str);
 			}
-			pthread_mutex_unlock(&g_csForOutDial);
+			else {
+				// 2. 기존 TestData.cfg [MAKECALL] FLAG 호환 확인
+				pthread_mutex_lock(&g_csForOutDial);
+				
+				nRet = GetPrivateProfileInt("MAKECALL", "FLAG", 0, g_pszDir);
+				if(nRet) {
+					bIsSocketJob = 0;
+					pline->nMakecallActive = YES;
+					nRet--;
+					char szReminFaxCnt[16]; // 발신 대기중인 콜
+					memset(szReminFaxCnt, 0x00, sizeof(szReminFaxCnt));
+					snprintf(szReminFaxCnt, sizeof(szReminFaxCnt), "%d", nRet);
+					WritePrivateProfileString("MAKECALL", "FLAG", szReminFaxCnt, g_pszDir);
+
+					snprintf(str, sizeof(str), "szReminFaxCnt=(%s)", szReminFaxCnt);
+					printandlog(nCh, pszFuncName, USER_INFO, str);
+				}
+				pthread_mutex_unlock(&g_csForOutDial);
+			}
 		}
 
 		if(pline->nMakecallActive == YES) {
@@ -1003,9 +1034,14 @@ void dowork(struct channel* pline)
 
 			Brkt_GetCallState(pline->phBTLine, pline->hBrktCCLow, &nCallState, szCallStateStr, sizeof(szCallStateStr), szCallStateErrMsg, sizeof(szCallStateErrMsg));
 			if (nCallState == BST_CALL_DETECTED) {
-				snprintf(str, sizeof(str), "Glare detected before outbound dial (state=%s) -> prioritize inbound & restore MAKECALL", szCallStateStr);
+				snprintf(str, sizeof(str), "Glare detected before outbound dial (state=%s) -> prioritize inbound & requeue", szCallStateStr);
 				printandlog(nCh, pszFuncName, BRKT_SIP_MISC, str);
-				RestoreMakeCallFlag(nCh, pszFuncName);
+				if (bIsSocketJob) {
+					FaxSock_RequeueJob(&stSockJob);
+					bIsSocketJob = 0;
+				} else {
+					RestoreMakeCallFlag(nCh, pszFuncName);
+				}
 				// 아래 Brkt_WaitCall()에서 수신 호를 즉시 처리한다.
 			}
 			else {
@@ -1033,15 +1069,39 @@ void dowork(struct channel* pline)
 	}
 
 	if(nThisCallType == FAX_DIR_OUT) {
-		nStartPageForSend = 3;  // 멀티페이지 경우 시작페이지 설정
+		time_t tCallStart = time(NULL);
+		struct OutFaxResult stSockRes;
+		memset(&stSockRes, 0, sizeof(stSockRes));
+		int bCallCollision = 0;
+
+		nStartPageForSend = 1;  // 멀티페이지 경우 시작페이지 설정
 		nSentPageCnt = 0;	// 송신완료된것까지의 page
 		nEcmUseYN = USE_ECM_CFG_DEFALUT; // USE_ECM_CFG_DEFALUT, USE_ECM_YES, USE_ECM_NO
 
-
-		GetPrivateProfileString("INFO", "MyFaxNum",pszMyTelNum, szMyFaxNum, MAX_SIZE_128, g_pszDir);
-		GetPrivateProfileString("INFO", "LocalFaxId",pszLocalId, szLocalId, MAX_SIZE_128, g_pszDir);
+		GetPrivateProfileString("INFO", "MyFaxNum", pszMyTelNum, szMyFaxNum, MAX_SIZE_128, g_pszDir);
+		GetPrivateProfileString("INFO", "LocalFaxId", pszLocalId, szLocalId, MAX_SIZE_128, g_pszDir);
 		GetPrivateProfileString("INFO", "DestNum", pszDestNum, szDestNum, MAX_SIZE_128, g_pszDir);
-		GetPrivateProfileString("INFO", "OutTiffName",pszTiffName, szTiffName, MAX_SIZE_128, g_pszDir);
+		GetPrivateProfileString("INFO", "OutTiffName", pszTiffName, szTiffName, MAX_SIZE_128, g_pszDir);
+
+		if (bIsSocketJob) {
+			safe_strcpy(stSockRes.szFaxId, sizeof(stSockRes.szFaxId), stSockJob.szFaxId);
+			stSockRes.nChannel = nCh + 1;
+			stSockRes.nResult  = SENDFAX_ERROR;
+
+			// 발신자 번호에 '@로컬IP'가 없으면 TestData.cfg의 기본 로컬IP를 결합
+			if (strchr(stSockJob.szCallerNum, '@') != NULL) {
+				safe_strcpy(szMyFaxNum, sizeof(szMyFaxNum), stSockJob.szCallerNum);
+			} else {
+				const char* pAt = strchr(szMyFaxNum, '@');
+				char szLocalHost[64];
+				safe_strcpy(szLocalHost, sizeof(szLocalHost), (pAt && *(pAt + 1)) ? (pAt + 1) : "192.168.0.81");
+				snprintf(szMyFaxNum, sizeof(szMyFaxNum), "%s@%s", stSockJob.szCallerNum, szLocalHost);
+			}
+
+			safe_strcpy(szDestNum, sizeof(szDestNum), stSockJob.szCalleeNum);
+			safe_strcpy(szTiffName, sizeof(szTiffName), stSockJob.szTiffFile);
+			nStartPageForSend = (stSockJob.nStartPage >= 1) ? stSockJob.nStartPage : 1;
+		}
 
 		// DestNum에 '@GW_IP'가 없으면 [GATEWAYS] 중 살아있는(UP) GW를 라운드로빈으로 자동 선택
 		if (strchr(szDestNum, '@') == NULL) {
@@ -1051,6 +1111,12 @@ void dowork(struct channel* pline)
 			if (nGwIdx < 0) {
 				snprintf(str, sizeof(str), "No active (UP) VoIP Gateway available for DestNum=(%s)", szDestNum);
 				printandlog(nCh, pszFuncName, BRKT_SIP_APIERR, str);
+				if (bIsSocketJob) {
+					stSockRes.nErrCode = -10;
+					safe_strcpy(stSockRes.szErrMsg, sizeof(stSockRes.szErrMsg), "No active (UP) VoIP Gateway available");
+					stSockRes.nDurationSec = (int)(time(NULL) - tCallStart);
+					FaxSock_CompleteJob(&stSockJob, &stSockRes);
+				}
 				return;
 			}
 
@@ -1060,20 +1126,36 @@ void dowork(struct channel* pline)
 			} else {
 				snprintf(szFullDest, sizeof(szFullDest), "%s@%s:%d", szDestNum, szGwIp, nGwPort);
 			}
-			strncpy(szDestNum, szFullDest, MAX_SIZE_128 - 1);
-			szDestNum[MAX_SIZE_128 - 1] = '\0';
+			safe_strcpy(szDestNum, sizeof(szDestNum), szFullDest);
 
 			snprintf(str, sizeof(str), "Auto-selected Active GW[%d] -> szDestNum=(%s)", nGwIdx, szDestNum);
 			printandlog(nCh, pszFuncName, USER_INFO, str);
 		}
 
-		snprintf(str, sizeof(str), "szMyFaxNum=(%s), szLocalId=(%s), szDestNum=(%s), szTiffName=(%s)  }", szMyFaxNum, szLocalId, szDestNum, szTiffName );
+		snprintf(str, sizeof(str), "szMyFaxNum=(%s), szLocalId=(%s), szDestNum=(%s), szTiffName=(%s), startPage=(%d) }",
+			szMyFaxNum, szLocalId, szDestNum, szTiffName, nStartPageForSend);
 		printandlog(nCh, pszFuncName, BRKT_FAX_MISC, str);
 
 		memset(szRemoteFaxId, 0x00, sizeof(szRemoteFaxId));
 		memset(szErrMsg, 0x00, sizeof(szErrMsg));
 
-		nFaxRet = Process_OutBoundFax(pline, szTiffName, szMyFaxNum, szDestNum, szLocalId, nStartPageForSend, nEcmUseYN,  szRemoteFaxId);
+		nFaxRet = Process_OutBoundFax(pline, szTiffName, szMyFaxNum, szDestNum, szLocalId, nStartPageForSend, nEcmUseYN, szRemoteFaxId,
+			bIsSocketJob ? &stSockRes : NULL, &bCallCollision);
+
+		if (bIsSocketJob) {
+			if (bCallCollision && FaxSock_RequeueJob(&stSockJob)) {
+				snprintf(str, sizeof(str), "Socket job requeued on DIAL_CALL_COLLISION { fax_id=(%s), retry=(%d) }",
+					stSockJob.szFaxId, stSockJob.nRetryCount + 1);
+				printandlog(nCh, pszFuncName, BRKT_SIP_MISC, str);
+			} else {
+				stSockRes.nResult      = nFaxRet;
+				stSockRes.nDurationSec = (int)(time(NULL) - tCallStart);
+				Brkt_GetFaxResult(pline->phBTLine, &pline->hBrktFaxRes,
+					&stSockRes.nEcm, stSockRes.szFormat, stSockRes.szSpeed,
+					stSockRes.szMediaType, szCallStateStr);
+				FaxSock_CompleteJob(&stSockJob, &stSockRes);
+			}
+		}
 	}
 	else {
 		nFaxRet = Process_InBoundFax(pline, szDnis, szAni );
@@ -1814,7 +1896,9 @@ int Process_OutBoundFax(struct channel* pline,
 	char* pszLocalId,
 	int nStartPageForSend,
 	int nEcmUseYN,
-	char* pszRemoteFaxId)
+	char* pszRemoteFaxId,
+	struct OutFaxResult* pOutRes,
+	int* pbCallCollision)
 {
 	char* pszFuncName = "Process_OutBoundFax";
 
@@ -1867,10 +1951,22 @@ int Process_OutBoundFax(struct channel* pline,
 		snprintf(str, sizeof(str), "\t { nIsdnCause=(%d : %s), nSipCause=(%d) }", nIsdnCause, Brkt_PrintPRICauseVaule(nIsdnCause),  nSipCause );
 		printandlog(nCh, pszFuncName, BRKT_FAX_MISC, str);
 
+		if (pOutRes) {
+			pOutRes->nIsdnCause = nIsdnCause;
+			pOutRes->nSipCause  = nSipCause;
+			pOutRes->nErrCode   = nBrktErrCode;
+			safe_strcpy(pOutRes->szErrMsg, sizeof(pOutRes->szErrMsg), szErrMsg);
+		}
+
 		if (nBrktErrCode == DIAL_CALL_COLLISION) {
-			snprintf(str, sizeof(str), "Brkt_FaxMakeCall() DIAL_CALL_COLLISION (%d) detected -> restore MAKECALL FLAG for retry", DIAL_CALL_COLLISION);
+			snprintf(str, sizeof(str), "Brkt_FaxMakeCall() DIAL_CALL_COLLISION (%d) detected", DIAL_CALL_COLLISION);
 			printandlog(nCh, pszFuncName, BRKT_SIP_MISC, str);
-			RestoreMakeCallFlag(nCh, pszFuncName);
+			if (pbCallCollision) {
+				*pbCallCollision = 1;
+			}
+			if (!pOutRes) {
+				RestoreMakeCallFlag(nCh, pszFuncName);
+			}
 		}
 		return(SENDFAX_ERROR);
 	}
@@ -1892,12 +1988,20 @@ int Process_OutBoundFax(struct channel* pline,
 	if(nRet == MAKECALL_ERR) {
 		snprintf(str, sizeof(str), "Brkt_WaitFaxCallConnect() { nBrktErrCode=(%d), szErrMsg=(%s) }", nBrktErrCode, szErrMsg );
 		printandlog(nCh, pszFuncName, BRKT_SIP_APIERR, str);
+		if (pOutRes) {
+			pOutRes->nErrCode = nBrktErrCode;
+			safe_strcpy(pOutRes->szErrMsg, sizeof(pOutRes->szErrMsg), szErrMsg);
+		}
 		return(SENDFAX_ERROR);
 	}
 
 	if(nRet == MAKECALL_TIMEOUT) {
 		snprintf(str, sizeof(str), "Brkt_WaitFaxCallConnect() { MAKECALL_TIMEOUT }" );
 		printandlog(nCh, pszFuncName, BRKT_SIP_APIERR, str);
+		if (pOutRes) {
+			pOutRes->nErrCode = MAKECALL_TIMEOUT;
+			safe_strcpy(pOutRes->szErrMsg, sizeof(pOutRes->szErrMsg), "MAKECALL_TIMEOUT");
+		}
 		return(SENDFAX_ERROR);
 	}
 
@@ -1970,7 +2074,9 @@ int Process_OutBoundFax(struct channel* pline,
 	
 
 	// Config/UserSetParm.cfg에서 T.30 파라미터 및 ECM 설정을 읽어 적용한다.
-	nStartPageForSend = 3;  // 멀티페이지 경우 시작페이지 설정
+	if (nStartPageForSend < 1) {
+		nStartPageForSend = 1;
+	}
 	nSentPageCnt = 0;       // 송신완료된것까지의 page
 	nEcmUseYN = USE_ECM_CFG_DEFALUT;
 	ApplyUserSetT30Params(pline, &nEcmUseYN);
@@ -1989,10 +2095,30 @@ int Process_OutBoundFax(struct channel* pline,
 		pszTiffName, nEcmUseYN, pszLocalId, nStartPageForSend);
 	printandlog(nCh, pszFuncName, BRKT_FAX_APICALL, str);
 	
-	int nSentPages;
+	int nSentPages = 0;
+	int nTotalPages = Brkt_GetPageCntOfTiff(pszTiffName, szErrMsg, sizeof(szErrMsg));
+	if (nTotalPages < 0) nTotalPages = 0;
+
 	memset(szFaxHangup, 0x00, sizeof(szFaxHangup));
 	memset(szErrMsg, 0x00, sizeof(szErrMsg));
 	nRet = SendFax( pline, pszTiffName, nEcmUseYN, pszLocalId, nStartPageForSend, szRemoteFaxId, sizeof(szRemoteFaxId), &nSentPages);
+	if (pOutRes) {
+		pOutRes->nTotalPages = nTotalPages;
+		pOutRes->nSentPages  = (nSentPages > 0) ? nSentPages : pline->hBrktFaxRes.number_of_pages;
+		safe_strcpy(pOutRes->szRemoteId, sizeof(pOutRes->szRemoteId), szRemoteFaxId);
+		if (nRet == SENDFAX_COMPLITE) {
+			pOutRes->nErrCode = 0;
+			safe_strcpy(pOutRes->szErrMsg, sizeof(pOutRes->szErrMsg), "OK");
+		} else if (nRet == SENDFAX_PARTIAL) {
+			pOutRes->nErrCode = 1;
+			safe_strcpy(pOutRes->szErrMsg, sizeof(pOutRes->szErrMsg), "SENDFAX_PARTIAL");
+		} else {
+			pOutRes->nErrCode = pline->hBrktFax.res.line_status;
+			safe_strcpy(pOutRes->szT30Hangup, sizeof(pOutRes->szT30Hangup),
+				Brkt_GetT30HangupCode(pline->hBrktFax.res.line_status, FAX_DIR_OUT));
+			safe_strcpy(pOutRes->szErrMsg, sizeof(pOutRes->szErrMsg), "SENDFAX_ERROR");
+		}
+	}
 	if(nRet == SENDFAX_ERROR) {
 		snprintf(str, sizeof(str), "SendFax() { szRemoteFaxId=(%s) }", szRemoteFaxId);
 		printandlog(nCh, pszFuncName, BRKT_FAX_APIERR, str);

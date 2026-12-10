@@ -6,11 +6,13 @@
 tfax
 BrktSipFax
 
-# Runtime logs and fax TIFF files
+# Runtime logs, recovery journals, and fax TIFF files
 Log/
 log/
+Recovery/
 RcvTif/
 SendTif/
+*.jsonl
 *.log
 *.tif
 *.tiff

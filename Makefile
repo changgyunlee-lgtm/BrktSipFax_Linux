@@ -6,7 +6,7 @@
 
 CXX       ?= g++
 TARGET     = tfax
-SRCS       = tfax.cpp BrktFaxApi.cpp
+SRCS       = tfax.cpp BrktFaxApi.cpp FaxSocketIf.cpp
 OBJS       = $(SRCS:.cpp=.o)
 
 # Brooktrout Boston SDK paths
@@ -52,7 +52,7 @@ $(TARGET): $(OBJS)
 	@echo " Build complete: ./$(TARGET) ($(BITS)-bit)"
 	@echo "========================================="
 
-%.o: %.cpp BrktFaxApi.h global_param.h linux_compat.h
+%.o: %.cpp BrktFaxApi.h FaxSocketIf.h global_param.h linux_compat.h
 	$(CXX) $(CXXFLAGS) -c $< -o $@
 
 clean:
