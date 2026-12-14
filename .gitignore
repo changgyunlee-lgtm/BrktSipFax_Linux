@@ -21,9 +21,11 @@ ecc.log
 core
 core.*
 
-# Editor / OS files
+# Editor / OS / Python cache files
 .vscode/
 .idea/
+__pycache__/
+*.pyc
 *.swp
 *.swo
 *~

@@ -2305,7 +2305,7 @@ void Process_CallPAnalysis(struct channel* pline)
 	for(;;) 
 	{
 		memset(szCallpOther, 0x00, sizeof(szCallpOther));
-		nRet = Brkt_GetCallpLastData(pline->phBTLine, pline->hBrktTel, szCallpOther);
+		nRet = Brkt_GetCallpLastData(pline->phBTLine, pline->hBrktTel, szCallpOther, sizeof(szCallpOther));
 		/*
 		if(nRet == CP_DATA_NO) {
 			printandlog(nCh, pszFuncName, BRKT_FAX_APICALL, "Brkt_GetCallpLastData() No More CPDATA { CP_DATA_NO }");

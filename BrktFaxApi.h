@@ -24,7 +24,7 @@ void Brkt_GetCallState(BTLINE* phBTLine, struct args_cc hBrktCCLow, int* pnCallS
 int Brkt_WaitCall(BTLINE* phBTLine, struct args_cc hBrktCCLow, int nWaitRingTimeOut, char* pszAni, char* pszDnis, char* pszSipCallId, char* pszErrMsg, const int nErrMsgLen);
 int Brkt_FaxMakeCall(BTLINE* phBTLine, struct args_cc hBrktCCLow, int fFaxTransportProtocol, char* pszMyNum, char* pszDestNum, int nMakeCallTimeOut, int* pnIsdnCause, int* pnSipCause,  int* pnBrktErrCode,  char* pszErrMsg, const int nErrMsgLen);
 int Brkt_WaitFaxCallConnect(BTLINE* phBTLine, struct args_cc hBrktCCLow, int nWaitFaxConnectTimeOut, int* pnBrktErrCode, char* pszErrMsg, const int nErrMsgLen);
-int Brkt_GetCallpLastData(BTLINE* phBTLine, struct args_telephone hBrktTel, char* pszCpOther );
+int Brkt_GetCallpLastData(BTLINE* phBTLine, struct args_telephone hBrktTel, char* pszCpOther, const int nCpOtherLen );
 int Brkt_SetRingDetect(BTLINE* phBTLine, struct args_cc hBrktCCLow, int* pnBrktErrCode, char* pszErrMsg, const int nErrMsgLen);
 int Brkt_ClearRingDetect(BTLINE* phBTLine, struct args_cc hBrktCCLow, int* pnBrktErrCode, char* pszErrMsg, const int nErrMsgLen);
 void Brkt_CloseFaxDevice(BTLINE* phBTLine, struct args_line_admin hBrktLineAdmin);
@@ -48,6 +48,14 @@ int Brkt_MonCallProgress(BTLINE* phBTLine, char *arg);
 char* Brkt_GetCallProgressData(unsigned char cData);
 
 char* Brkt_GetBchStateName(const int nCallState);
+
+void Brkt_GetCallInfo(CALL_RES* phCallRes, 
+	char* pszCalled, 
+	const int nCalledLen, 
+	char* pszCalling, 
+	const int nCallingLen, 
+	char* pszSipCallId, 
+	const int nSipCallIdLen);
 
 int Brkt_FaxBeginSendTiff(BTLINE* phBTLine, 
 	struct args_fax* phBrktFax, 
@@ -96,7 +104,7 @@ int Brkt_FaxBeginRcvTiff(BTLINE* phBTLine,
 
 
 int Brkt_RcvFaxTiff(BTLINE* phBTLine, 
-struct args_fax* phBrktFax,
+	struct args_fax* phBrktFax,
 	TFILE* phFile,
 	char* pszFaxHangup,
 	const int nFaxHangupLen,

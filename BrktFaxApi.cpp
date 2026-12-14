@@ -473,6 +473,9 @@ int Brkt_SetRingDetect(BTLINE* phBTLine, struct args_cc hBrktCCLow, int* pnBrktE
 	BTERR bterr;
 
 	BT_ZERO(hBrktCCLow);
+	// RING_STATIC_ON(지속적 수신 대기 ON): 한 번 켜두면 BfvCallWaitForSetup()이 타임아웃 나거나 다음 루프로 돌아가도, 끄기 전까지 링(SIP INVITE) 감지 상태가 계속 유지됨
+	// RING_DETECT_ON_STATIC_OFF(정적 수신 대기 OFF): RING_STATIC_ON으로 켜둔 지속 감지를 해제 (발신 전환 시 등)
+	// RING_DETECT_ON(단발성 수신 대기 ON): 링/착신이 1회 감지되면 자동 해제됨 (매번 다시 켜야 함)
 	hBrktCCLow.mode = RING_STATIC_ON; // RING_DETECT_ON_STATIC_OFF 0,  RING_STATIC_ON -1, RING_DETECT_ON 1
 	BfvCallRingDetect(phBTLine, &hBrktCCLow); 
 	if (hBrktCCLow.res.status != BT_STATUS_OK) {
@@ -504,9 +507,7 @@ int Brkt_ClearRingDetect(BTLINE* phBTLine, struct args_cc hBrktCCLow, int* pnBrk
 	if (hBrktCCLow.res.status != BT_STATUS_OK) {
 		if (pnBrktErrCode) { *pnBrktErrCode = hBrktCCLow.res.status; }
 		BfvErrorMessage(phBTLine, &hBrktCCLow.res, &bterr);
-		if (pszErrMsg) {
-			snprintf(pszErrMsg, nErrMsgLen, "BfvCallRingDetect(OFF) { BfvErrorMessage=(%s, %s) }", bterr.short_msg, bterr.long_msg);
-		}
+		snprintf(pszErrMsg, nErrMsgLen, "BfvCallRingDetect(OFF) { BfvErrorMessage=(%s, %s) }", bterr.short_msg, bterr.long_msg);
 		return (-1);
 	}
 	return (0);
@@ -546,10 +547,9 @@ int Brkt_ResetLineDev(BTLINE* phBTLine, struct args_line_admin hBrktLineAdmin, c
 	nRet = BfvLineReset(phBTLine, &hBrktLineAdmin);
 	if(nRet < 0 || hBrktLineAdmin.res.status != BT_STATUS_OK) {		
 		BfvErrorMessage(phBTLine, &hBrktLineAdmin.res, &bterr);
-		if (pszErrMsg) {
-			snprintf(pszErrMsg, nErrMsgLen, "BfvLineReset() { nRet=(%d), status=(%d), msg=(%.48s, %.64s), reset=(0x%lX), cfg=(%.48s) }", 
+		
+		snprintf(pszErrMsg, nErrMsgLen, "BfvLineReset() { nRet=(%d), status=(%d), msg=(%.48s, %.64s), reset=(0x%lX), cfg=(%.48s) }", 
 			nRet, hBrktLineAdmin.res.status, bterr.short_msg, bterr.long_msg, hBrktLineAdmin.reset_status, BTCALL_CFG);
-		}
 		return (-1);
 	}
 	return (0);
@@ -818,7 +818,7 @@ void Brkt_GetDISData(const dis_dtc_info* pDISInfo, int* pnSignalRate, int* pnRes
 
 
 
-int Brkt_GetCallpLastData(BTLINE* phBTLine, struct args_telephone hBrktTel, char* pszCpOther )
+int Brkt_GetCallpLastData(BTLINE* phBTLine, struct args_telephone hBrktTel, char* pszCpOther, const int nCpOtherLen )
 {
 	if(!phBTLine) { 
 		return(-1); 
@@ -849,8 +849,8 @@ int Brkt_GetCallpLastData(BTLINE* phBTLine, struct args_telephone hBrktTel, char
 			return(CP_HUMAN); 
 		} 
 
-		if (pszCpOther) {
-			snprintf(pszCpOther, MAX_SIZE_128, "data=(%d:%s)",  (int)hBrktTel.data, Brkt_GetCallProgressData(hBrktTel.data));
+		if(pszCpOther && nCpOtherLen > 0) {
+			snprintf(pszCpOther, nCpOtherLen, "data=(%d:%s)",  (int)hBrktTel.data, Brkt_GetCallProgressData(hBrktTel.data));
 		}
 		return(CP_OTHER); 	
 	}
@@ -1056,20 +1056,20 @@ void Brkt_GetFaxResult(BTLINE *lp, FAX_RES *fres, int* pbEcmYN, char* pszFormat,
 *	   EDITOR 		: CGLEE
 * MODIFY DATE 	    : 2024.02.03
 ****************************************************************/
-void Brkt_GetCallInfo(CALL_RES* phCallRes, char* pszCalled, char* pszCalling, char* pszSipCallId)
+void Brkt_GetCallInfo(CALL_RES* phCallRes, char* pszCalled, const int nCalledLen, char* pszCalling, const int nCallingLen, char* pszSipCallId, const int nSipCallIdLen)
 {
 	if(!phCallRes) { return; }
 
 	if (strlen(phCallRes->called_party_number)) {
-		if (pszCalled) snprintf(pszCalled, MAX_DID, "%s", phCallRes->called_party_number);
+		if (pszCalled && nCalledLen > 0) snprintf(pszCalled, nCalledLen, "%s", phCallRes->called_party_number);
 	}
 
 	if (strlen(phCallRes->calling_party_number)) {
-		if (pszCalling) snprintf(pszCalling, MAX_DID, "%s", phCallRes->calling_party_number);
+		if (pszCalling && nCallingLen > 0) snprintf(pszCalling, nCallingLen, "%s", phCallRes->calling_party_number);
 	}
 
 	if (strlen(phCallRes->sip_call_id)) {
-		if (pszSipCallId) snprintf(pszSipCallId, MAX_DID, "%s", phCallRes->sip_call_id);
+		if (pszSipCallId && nSipCallIdLen > 0) snprintf(pszSipCallId, nSipCallIdLen, "%s", phCallRes->sip_call_id);
 	}
 }
 
@@ -1193,7 +1193,7 @@ int Brkt_FaxBeginSendTiff(BTLINE* phBTLine,
 	int nStartPageForSend, 
 	int nPageCntOfTiff,
 	char* pszRemoteFaxId,
-	const int nRemoteFaxId,
+	const int nRemoteFaxIdLen,
 	char* pszFaxHangup, 
 	const int nFaxHangupLen,
 	int* pnBrktErrCoode,
@@ -1208,7 +1208,7 @@ int Brkt_FaxBeginSendTiff(BTLINE* phBTLine,
 		return(-1);
 	}
 
-	if (!pszRemoteFaxId || nRemoteFaxId <= 0) {
+	if (!pszRemoteFaxId || nRemoteFaxIdLen <= 0) {
 		return(-1);
 	}
 
@@ -1274,7 +1274,7 @@ int Brkt_FaxBeginSendTiff(BTLINE* phBTLine,
 		return (-1);
 	}
 	else {
-		snprintf(pszRemoteFaxId, nRemoteFaxId, "%s", phBrktFax->remote_info.remote_id );
+		snprintf(pszRemoteFaxId, nRemoteFaxIdLen, "%s", phBrktFax->remote_info.remote_id );
 	}
 
 	//printf( "BfvFaxWaitForTraining\n" );
@@ -1523,7 +1523,7 @@ int Brkt_WaitCall(BTLINE* phBTLine, struct args_cc hBrktCCLow, int nWaitRingTime
 			return(WAITCALL_TIMEOUT); // timeout
 		}
 		else {	
-			Brkt_GetCallInfo(&hBrktCCLow.cres, pszDnis, pszAni, pszSipCallId);
+			Brkt_GetCallInfo(&hBrktCCLow.cres, pszDnis, MAX_DID, pszAni, MAX_DID, pszSipCallId, MAX_DID);
 			return(WAITCALL_RINGDETECT);
 		}
 	}
