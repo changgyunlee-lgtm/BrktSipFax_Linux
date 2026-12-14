@@ -50,7 +50,7 @@ BTLINE * Brkt_OpenFaxDevice(unsigned int nIdx, struct args_line_admin hBrktLineA
 *	   EDITOR 		 : CGLEE
 * MODIFY DATE 	    : 2024.02.13
 ****************************************************************/
-void Brkt_CloseFaxDevice(BTLINE* phBTLine, struct args_line_admin hBrktLineAdmin)
+void Brkt_CloseFaxDevice(BTLINE* const phBTLine, struct args_line_admin hBrktLineAdmin)
 {
 	//struct args_line_admin hBrktLineAdmin;
 	if (!phBTLine ) {
@@ -59,8 +59,6 @@ void Brkt_CloseFaxDevice(BTLINE* phBTLine, struct args_line_admin hBrktLineAdmin
 
 	BT_ZERO(hBrktLineAdmin);
 	BfvLineDetach (phBTLine, &hBrktLineAdmin);
-
-	phBTLine = NULL;
 }
 
 
@@ -189,7 +187,7 @@ int Brkt_GetPageCntOfTiff(const char* pszTiffName, char* pszErrMsg, const int nE
 *	   EDITOR 		: CGLEE
 * MODIFY DATE 	    : 2024.02,02
 ****************************************************************/
-void Brkt_GetLineState(BTLINE* phBTLine, int* pnLineState, char* pszLineStateName, const int nLineStateNameLen)
+void Brkt_GetLineState(BTLINE* const phBTLine, int* pnLineState, char* pszLineStateName, const int nLineStateNameLen)
 {
 	if(!phBTLine) { return; }
 
@@ -225,7 +223,7 @@ void Brkt_GetLineState(BTLINE* phBTLine, int* pnLineState, char* pszLineStateNam
 
 /****************************************************************
 *        NAME 		: void Brkt_GetCallState(BTLINE* phBTLine, int* pnCallState, char* pszCallStateName, char* pszErrMsg)
-* DESCRIPTION 	    : 회선의 상태를 구한다.
+* DESCRIPTION 	    : 콜 상태를 구한다.
 *       INPUT 	    : BTLINE* phBTLine : Device Handle		  
 *      OUTPUT       : int* pnCallState : 콜 상태 값
 *					  char* pszCallStateName :  콜생태 이름
@@ -235,7 +233,7 @@ void Brkt_GetLineState(BTLINE* phBTLine, int* pnLineState, char* pszLineStateNam
 *	   EDITOR 		: CGLEE
 * MODIFY DATE 	    : 2024.02,02
 ****************************************************************/
-void Brkt_GetCallState(BTLINE* phBTLine,
+void Brkt_GetCallState(BTLINE* const phBTLine,
 	struct args_cc hBrktCCLow, 
 	int* pnCallState, 
 	char* pszCallStateName, 
@@ -317,7 +315,7 @@ void Brkt_GetCallState(BTLINE* phBTLine,
 *	   EDITOR 		: CGLEE
 * MODIFY DATE 	    : 2024.01.30
 ****************************************************************/
-int Brkt_SetT30Param(BTLINE* phBTLine, struct args_fax_t30_params hBrktT30, int nModType, int nCompressType, int nTxGain, int nRxGain, char* pszErrMsg, const int nErrMsgLen)
+int Brkt_SetT30Param(BTLINE* const phBTLine, struct args_fax_t30_params hBrktT30, int nModType, int nCompressType, int nTxGain, int nRxGain, char* pszErrMsg, const int nErrMsgLen)
 {
 	if (!pszErrMsg || nErrMsgLen <= 0) {
 		return(-1);
@@ -398,7 +396,7 @@ int Brkt_SetT30Param(BTLINE* phBTLine, struct args_fax_t30_params hBrktT30, int 
 }
 
 // BfvFaxT30Params() 전체 항목(7개)을 직접 지정하여 적용하는 확장 함수
-int Brkt_SetT30ParamEx(BTLINE* phBTLine, struct args_fax_t30_params hBrktT30,
+int Brkt_SetT30ParamEx(BTLINE* const phBTLine, struct args_fax_t30_params hBrktT30,
 	unsigned nBitRate, unsigned nModType, unsigned nCompressType,
 	unsigned nScanTime, unsigned nIafBitRate, int nTxGain, int nRxGain, char* pszErrMsg, const int nErrMsgLen)
 {
@@ -459,7 +457,7 @@ int Brkt_SetT30ParamEx(BTLINE* phBTLine, struct args_fax_t30_params hBrktT30,
 // *	   EDITOR 		: CGLEE
 // * MODIFY DATE 	    : 2024.01.26
 //	****************************************************************/
-int Brkt_SetRingDetect(BTLINE* phBTLine, struct args_cc hBrktCCLow, int* pnBrktErrCode, char* pszErrMsg, const int nErrMsgLen)
+int Brkt_SetRingDetect(BTLINE* const phBTLine, struct args_cc hBrktCCLow, int* pnBrktErrCode, char* pszErrMsg, const int nErrMsgLen)
 {
 	if (!pszErrMsg || nErrMsgLen <= 0) {
 		return(-1);
@@ -488,7 +486,7 @@ int Brkt_SetRingDetect(BTLINE* phBTLine, struct args_cc hBrktCCLow, int* pnBrktE
 }
 
 // 발신 전환 시 정적 링 감지(RING_STATIC_ON)를 해제한다.
-int Brkt_ClearRingDetect(BTLINE* phBTLine, struct args_cc hBrktCCLow, int* pnBrktErrCode, char* pszErrMsg, const int nErrMsgLen)
+int Brkt_ClearRingDetect(BTLINE* const phBTLine, struct args_cc hBrktCCLow, int* pnBrktErrCode, char* pszErrMsg, const int nErrMsgLen)
 {
 	if (!pszErrMsg || nErrMsgLen <= 0) {
 		return(-1);
@@ -526,7 +524,7 @@ int Brkt_ClearRingDetect(BTLINE* phBTLine, struct args_cc hBrktCCLow, int* pnBrk
 //    EDITOR   : CGLEE
 // MODIFY DATE : 2024.01.26
 //	****************************************************************/
-int Brkt_ResetLineDev(BTLINE* phBTLine, struct args_line_admin hBrktLineAdmin, char* pszErrMsg, const int nErrMsgLen)
+int Brkt_ResetLineDev(BTLINE* const phBTLine, struct args_line_admin hBrktLineAdmin, char* pszErrMsg, const int nErrMsgLen)
 {
 	if (!pszErrMsg || nErrMsgLen <= 0) {
 		return(-1);
@@ -577,7 +575,7 @@ int Brkt_ResetLineDev(BTLINE* phBTLine, struct args_line_admin hBrktLineAdmin, c
 *	   EDITOR 		: CGLEE
 * MODIFY DATE 	    : 2024.02.05
 ****************************************************************/
-int Brkt_FaxMakeCall(BTLINE* phBTLine, 
+int Brkt_FaxMakeCall(BTLINE* const phBTLine, 
 	struct args_cc hBrktCCLow, 
 	int fFaxTransportProtocol, 
 	char* pszMyNum, 
@@ -668,7 +666,7 @@ int Brkt_FaxMakeCall(BTLINE* phBTLine,
 *	   EDITOR 		: CGLEE
 * MODIFY DATE 	    : 2024.02.05
 ****************************************************************/
-int Brkt_WaitFaxCallConnect(BTLINE* phBTLine, struct args_cc hBrktCCLow,  int nWaitFaxConnectTimeOut, int* pnBrktErrCode, char* pszErrMsg, const int nErrMsgLen)
+int Brkt_WaitFaxCallConnect(BTLINE* const phBTLine, struct args_cc hBrktCCLow,  int nWaitFaxConnectTimeOut, int* pnBrktErrCode, char* pszErrMsg, const int nErrMsgLen)
 {
 	if (!pszErrMsg || nErrMsgLen <= 0) {
 		return(-1);
@@ -818,7 +816,7 @@ void Brkt_GetDISData(const dis_dtc_info* pDISInfo, int* pnSignalRate, int* pnRes
 
 
 
-int Brkt_GetCallpLastData(BTLINE* phBTLine, struct args_telephone hBrktTel, char* pszCpOther, const int nCpOtherLen )
+int Brkt_GetCallpLastData(BTLINE* const phBTLine, struct args_telephone hBrktTel, char* pszCpOther, const int nCpOtherLen )
 {
 	if(!phBTLine) { 
 		return(-1); 
@@ -859,7 +857,7 @@ int Brkt_GetCallpLastData(BTLINE* phBTLine, struct args_telephone hBrktTel, char
 
 
 
-int Brkt_EnableCallP(BTLINE* phBTLine, struct args_telephone hBrktTel)
+int Brkt_EnableCallP(BTLINE* const phBTLine, struct args_telephone hBrktTel)
 {
 	if(!phBTLine) { 
 		return(-1); 
@@ -873,7 +871,7 @@ int Brkt_EnableCallP(BTLINE* phBTLine, struct args_telephone hBrktTel)
 }
 
 
-void Brkt_DisableCallP(BTLINE* phBTLine, struct args_telephone hBrktTel)
+void Brkt_DisableCallP(BTLINE* const phBTLine, struct args_telephone hBrktTel)
 {
 	if(!phBTLine) { 
 		return; 
@@ -897,7 +895,7 @@ void Brkt_DisableCallP(BTLINE* phBTLine, struct args_telephone hBrktTel)
 *	   EDITOR 		: CGLEE
 * MODIFY DATE 	    : 2024.02.05
 ****************************************************************/
-int Brkt_MonCallProgress(BTLINE* phBTLine, char *pszArg)
+int Brkt_MonCallProgress(BTLINE* const phBTLine, char *pszArg)
 {
 	if(!phBTLine) { 
 		return(-1); 
@@ -961,7 +959,7 @@ int Brkt_cbFaxIdf(TFILE *l_tp, struct ifd_field *ifd, char *arg)
 *	   EDITOR 		: CGLEE
 * MODIFY DATE 	    : 2024.02.03
 ****************************************************************/
-void Brkt_GetFaxResult(BTLINE *lp, FAX_RES *fres, int* pbEcmYN, char* pszFormat, char* pszSpeed, char* pszMediaType, char* pszFinalPhase)
+void Brkt_GetFaxResult(BTLINE* const lp, FAX_RES *fres, int* pbEcmYN, char* pszFormat, char* pszSpeed, char* pszMediaType, char* pszFinalPhase)
 {
 	if(!lp || !fres) { 
 		return; 
@@ -1086,7 +1084,7 @@ void Brkt_GetCallInfo(CALL_RES* phCallRes, char* pszCalled, const int nCalledLen
 *	   EDITOR 		: CGLEE
 * MODIFY DATE 	    : 2024.02.03
 ****************************************************************/
-int Brkt_ProcessCallDropRelease(BTLINE* pBTLine, struct args_cc hBrktArgCCLow, int* pnBrktErrCode, char* pszErrMsg, const int nErrMsgLen)
+int Brkt_ProcessCallDropRelease(BTLINE* const pBTLine, struct args_cc hBrktArgCCLow, int* pnBrktErrCode, char* pszErrMsg, const int nErrMsgLen)
 {
 	if (!pszErrMsg || nErrMsgLen <= 0) {
 		return(-1);
@@ -1183,7 +1181,7 @@ int Brkt_cbTiffPage(TFILE *phTiff, struct ifd_field* pIfd, char* pszArg)
 *	   EDITOR 		: CGLEE
 * MODIFY DATE 	    : 2024.02.06
 ****************************************************************/
-int Brkt_FaxBeginSendTiff(BTLINE* phBTLine, 
+int Brkt_FaxBeginSendTiff(BTLINE* const phBTLine, 
 	struct args_fax* phBrktFax, 
 	struct args_tiff* phBrktTif,
 	TFILE* phFile, 
@@ -1312,7 +1310,7 @@ int Brkt_FaxBeginSendTiff(BTLINE* phBTLine,
 	*	   EDITOR 		: CGLEE
 	* MODIFY DATE 	    : 2024.02.06
 	****************************************************************/
-int Brkt_SendFaxTiff(BTLINE* phBTLine, 
+int Brkt_SendFaxTiff(BTLINE* const phBTLine, 
 	struct args_fax* phBrktFax, 
 	struct args_tiff* phBrktTif, 
 	char* pszLocalId,
@@ -1427,7 +1425,7 @@ int Brkt_SendFaxTiff(BTLINE* phBTLine,
 *	   EDITOR 		: CGLEE
 * MODIFY DATE 	    : 2024.02.06
 ****************************************************************/
-int Brkt_IncommingCallReject(BTLINE* phBTLine, int nCause, int* pnBrktErrCode, char* pszErrMsg, const int nErrMsgLen)
+int Brkt_IncommingCallReject(BTLINE* const phBTLine, int nCause, int* pnBrktErrCode, char* pszErrMsg, const int nErrMsgLen)
 {
 	if (!pszErrMsg || nErrMsgLen <= 0) { return (-1); }
 	if(!phBTLine) { snprintf(pszErrMsg, nErrMsgLen, "%s", "!phBTLine"); return (-1); }
@@ -1502,7 +1500,7 @@ void Brkt_TiffFileClose(struct args_tiff hBrktTif, TFILE* pFile)
 *	   EDITOR 		: CGLEE
 * MODIFY DATE 	    : 2024.02.08
 ****************************************************************/
-int Brkt_WaitCall(BTLINE* phBTLine, struct args_cc hBrktCCLow, int nWaitRingTimeOut, char* pszAni, char* pszDnis, char* pszSipCallId, char* pszErrMsg, const int nErrMsgLen)
+int Brkt_WaitCall(BTLINE* const phBTLine, struct args_cc hBrktCCLow, int nWaitRingTimeOut, char* pszAni, char* pszDnis, char* pszSipCallId, char* pszErrMsg, const int nErrMsgLen)
 {
 	if (!pszErrMsg || nErrMsgLen <= 0) {
 		return(WAITCALL_ERR);
@@ -1551,7 +1549,7 @@ int Brkt_WaitCall(BTLINE* phBTLine, struct args_cc hBrktCCLow, int nWaitRingTime
 *	   EDITOR 		: CGLEE
 * MODIFY DATE 	    : 2024.02.08
 ****************************************************************/
-int Brkt_AnswerCall(BTLINE* phBTLine, int fFaxTransportProtocol ,int* pnIsdnCause,  int* pnSipCause,  char* pszErrMsg, const int nErrMsgLen)
+int Brkt_AnswerCall(BTLINE* const phBTLine, int fFaxTransportProtocol ,int* pnIsdnCause,  int* pnSipCause,  char* pszErrMsg, const int nErrMsgLen)
 {
 	if (!pszErrMsg || nErrMsgLen <= 0) {
 		return(ANSWERCALL_ERR);
@@ -1604,16 +1602,16 @@ int Brkt_AnswerCall(BTLINE* phBTLine, int fFaxTransportProtocol ,int* pnIsdnCaus
 
 
 /****************************************************************
-*        NAME 		: Brkt_FaxBeginSendTiff(BTLINE* phBTLine,...)
-* DESCRIPTION 	    : 팩스를 발송하기 시작한다. 
-*       INPUT 	    : struct args_fax* phBrktFax : 
+*        NAME 		: Brkt_FaxBeginRcvTiff(BTLINE* phBTLine,...)
+* DESCRIPTION 	    : 팩스를 수신하기 시작한다. 
+*       INPUT 	    : BTLINE* phBTLine : 
 *					  struct args_tiff* phBrktTif : 
 *					  TFILE* phFile : 발송 문서 Handle
 *					  char* pszLocalId : 
-*					  char* pszHeader : Header에 작성될 기본 포멧
 *					  int fEcmYN : ecm Y/N
-*					  int nStartPageForSend : 멀티페이지중 시작 페이지
-*					  int nPageCntOfTiff : 전체 문서 장수
+*					  int nRemoteFaxIdLen : 
+*					  int nFaxHangupLen :
+*					  int nErrMsgLen : 
 *      OUTPUT       : char* pszRemoteFaxId : 상대방 팩스 id
 *					  char* pszFaxHangup : T.30 hangup
 *					  int* pnBrktErrCoode : 에러코드
@@ -1623,13 +1621,13 @@ int Brkt_AnswerCall(BTLINE* phBTLine, int fFaxTransportProtocol ,int* pnIsdnCaus
 *	   EDITOR 		: CGLEE
 * MODIFY DATE 	    : 2024.02.06
 ****************************************************************/
-int Brkt_FaxBeginRcvTiff(BTLINE* phBTLine, 
-struct args_fax* phBrktFax, 
+int Brkt_FaxBeginRcvTiff(BTLINE* const phBTLine, 
+	struct args_fax* phBrktFax, 
 	TFILE* phFile, 
 	char* pszLocalId,
 	int fEcmYN,
 	char* pszRemoteFaxId,
-	const int nRemoteFaxId, 
+	const int nRemoteFaxIdLen, 
 	char* pszFaxHangup,
 	const int nFaxHangupLen, 
 	int* pnBrktErrCoode,
@@ -1650,8 +1648,8 @@ struct args_fax* phBrktFax,
 	}
 
 
-	if(!pszRemoteFaxId || nRemoteFaxId <= 0) {
-		snprintf(pszErrMsg, nErrMsgLen, "%s", "!pszRemoteFaxId || nRemoteFaxId <= 0");
+	if(!pszRemoteFaxId || nRemoteFaxIdLen <= 0) {
+		snprintf(pszErrMsg, nErrMsgLen, "%s", "!pszRemoteFaxId || nRemoteFaxIdLen <= 0");
 		return(-1);
 	}
 
@@ -1688,7 +1686,7 @@ struct args_fax* phBrktFax,
 		return(-1);
 	}
 
-	snprintf(pszRemoteFaxId, nRemoteFaxId,  "%s",  phBrktFax->remote_info.remote_id );
+	snprintf(pszRemoteFaxId, nRemoteFaxIdLen,  "%s",  phBrktFax->remote_info.remote_id );
 	
 	BfvFaxWaitForTraining(phBTLine, phBrktFax);
 	if (phBrktFax->res.status != BT_STATUS_OK) {
@@ -1722,7 +1720,7 @@ struct args_fax* phBrktFax,
 *	   EDITOR 		: CGLEE
 * MODIFY DATE 	    : 2024.02.06
 ****************************************************************/
-int Brkt_RcvFaxTiff(BTLINE* phBTLine, 
+int Brkt_RcvFaxTiff(BTLINE* const phBTLine, 
 	struct args_fax* phBrktFax,
 	TFILE* phFile,
 	char* pszFaxHangup,
@@ -1837,7 +1835,7 @@ void Brkt_FaxPagesFree(FAX_RES* pFaxRes, int* pnSuccessPages)
 *	   EDITOR 		: CGLEE
 * MODIFY DATE 	    : 2024.02.21
 ****************************************************************/
-void Brkt_DiableLoopCurrentDetect(BTLINE* phBTLine, struct args_telephone hBrktTel)
+void Brkt_DiableLoopCurrentDetect(BTLINE* const phBTLine, struct args_telephone hBrktTel)
 {
 	if (!phBTLine) { return; }
 	BT_ZERO(hBrktTel);
