@@ -511,7 +511,7 @@ static unsigned ParseCompressionMacro(const char* pszComp)
 	return LINECOMPR_ANY;
 }
 
-static unsigned ParseScanTimeMacro(int nScanMs)
+static unsigned ParseScanTimeMacro(const int nScanMs)
 {
 	switch (nScanMs) {
 		case 5:  return SCANTIME_5;
@@ -574,9 +574,10 @@ void ApplyUserSetT30Params(struct channel* pline, int* pnOutEcmUseYN)
 }
 
 // Config/UserSetParm.cfg에서 호별 팩스 전송 프로토콜(DEFAULT / RTP_PREFERRED / RTP_ONLY)을 읽는다.
+// RTP_PREFERRED : T.38보다 G.711을 우선하되, 상대방이 T.38을 요구하면 유연하게 맞춤
 int GetUserSetFaxTransport(const int nCh)
 {
-	char* pszFuncName = "GetUserSetFaxTransport";
+	const char* pszFuncName = "GetUserSetFaxTransport";
 
 	char str[MAX_STRING_SIZE];
 	char szTransport[32];
@@ -598,7 +599,13 @@ int GetUserSetFaxTransport(const int nCh)
 	return nMode;
 }
 
+
+
+
 // 등록된 여러 단독 VoIP Gateway의 상태를 SIP OPTIONS로 주기적으로 확인한다.
+// Rocky Linux 9.x 테스트에서, 
+// Linux Bostsrv 6.18.4에서 앱이 BfvSessionAttach(HOST_MODULE(1)) + BfvIPCallControlNotify()를 호출하면 Bostsrv가 크래시되는 문제가 발생
+// Windows에서는 문제없었는데.. 당분간 아래를 사용
 void* BrktIpGWStateChkTh(void* pParam)
 {
 	const char* pszFuncName = "BrktIpGWStateChkTh";
@@ -771,10 +778,6 @@ void* BrktIpFaxTh(void* pParam)
 	snprintf(str, sizeof(str), "Brkt_OpenFaxDevice(), { phBTLine=(%p) }", (void*)pline->phBTLine);
 	printandlog(nIdx, pszFuncName, BRKT_FAX_APICALL, str);
 
-	// MediaGW와의 상태를 확인하기 위한 콜백 등록
-
-
-
 	for(;;) {
 		if(g_interrupted == YES) {
 			break;
@@ -792,7 +795,7 @@ void* BrktIpFaxTh(void* pParam)
 
 
 
-
+// inbound call 정보(ANI/DNIS) 추출
 void Process_InCall_Info(CALL_RES *call_res, char* pszAni, char* pszDnis)
 {
 	if(!call_res) { return; }
@@ -843,6 +846,9 @@ static void RestoreMakeCallFlag(const int nCh, const char* pszCaller)
 	snprintf(str, sizeof(str), "RestoreMakeCallFlag() -> MAKECALL FLAG=(%s)", szFlag);
 	printandlog(nCh, (char*)pszCaller, USER_INFO, str);
 }
+
+
+
 
 void dowork(struct channel* pline)
 {
@@ -1033,7 +1039,7 @@ void dowork(struct channel* pline)
 			}
 
 			Brkt_GetCallState(pline->phBTLine, pline->hBrktCCLow, &nCallState, szCallStateStr, sizeof(szCallStateStr), szCallStateErrMsg, sizeof(szCallStateErrMsg));
-			if (nCallState == BST_CALL_DETECTED) {
+			if (nCallState == BST_CALL_DETECTED) { // Inbound호가 존재
 				snprintf(str, sizeof(str), "Glare detected before outbound dial (state=%s) -> prioritize inbound & requeue", szCallStateStr);
 				printandlog(nCh, pszFuncName, BRKT_SIP_MISC, str);
 				if (bIsSocketJob) {
@@ -1042,6 +1048,9 @@ void dowork(struct channel* pline)
 				} else {
 					RestoreMakeCallFlag(nCh, pszFuncName);
 				}
+				// 수신 호 CANCEL 등으로 타임아웃 복귀하더라도 정적 링 감지가 꺼지지 않도록 재설정
+				memset(szErrMsg, 0x00, sizeof(szErrMsg));
+				Brkt_SetRingDetect(pline->phBTLine, pline->hBrktCCLow, &nBrktErrCode, szErrMsg, sizeof(szErrMsg));
 				// 아래 Brkt_WaitCall()에서 수신 호를 즉시 처리한다.
 			}
 			else {

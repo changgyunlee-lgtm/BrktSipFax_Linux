@@ -716,6 +716,18 @@ int Brkt_WaitFaxCallConnect(BTLINE* phBTLine, struct args_cc hBrktCCLow,  int nW
 			snprintf(pszErrMsg, nErrMsgLen, "BfvCallWaitForComplete() { BfvErrorMessage=(%s, %s) }", bterr.short_msg, bterr.long_msg);
 			return(MAKECALL_ERR);
 		}
+
+		// 실제 회선이 BST_CONNECTED 상태인지 최종 검증 (거절/조기해제 시 APIERR_NOTCONNECTED 방지)
+		struct args_cc stStatus;
+		BT_ZERO(stStatus);
+		BfvCallStatus(phBTLine, &stStatus);
+		if (stStatus.res.status != BT_STATUS_OK || stStatus.state != BST_CONNECTED) {
+			if (pnBrktErrCode) { *pnBrktErrCode = hBrktCCLow.res.line_status; }
+			snprintf(pszErrMsg, nErrMsgLen,
+				"BfvCallWaitForComplete() not connected { state=(%d:%s), cause=(%d), sip_subcause=(%d) }",
+				stStatus.state, Brkt_GetBchStateName(stStatus.state), hBrktCCLow.cause, hBrktCCLow.subcause);
+			return(MAKECALL_ERR);
+		}
 		return (0);
 	}
 }
