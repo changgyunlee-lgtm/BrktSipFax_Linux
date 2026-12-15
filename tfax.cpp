@@ -187,7 +187,7 @@ int Process_OutBoundFax(struct channel* pline,
 	struct OutFaxResult* pOutRes = NULL,
 	int* pbCallCollision = NULL);
 
-int Process_InBoundFax(struct channel* pline, char* pszMyTelNum, char* pszDestNum);
+int Process_InBoundFax(struct channel* pline, char* pszMyTelNum, char* pszDestNum, struct InFaxResult* pInRes = NULL);
 
 void Process_BrktRessult(struct channel* pline);
 void Process_CallPAnalysis(struct channel* pline);
@@ -1374,7 +1374,26 @@ void dowork(struct channel* pline)
 		}
 	}
 	else {
-		nFaxRet = Process_InBoundFax(pline, szDnis, szAni );
+		time_t tInStart = time(NULL);
+		struct tm tmIn;
+		localtime_r(&tInStart, &tmIn);
+		struct InFaxResult stInRes;
+		memset(&stInRes, 0, sizeof(stInRes));
+		snprintf(stInRes.szFaxId, sizeof(stInRes.szFaxId), "%04d%02d%02d%02d%02d%02d_CH%02d",
+			tmIn.tm_year + 1900, tmIn.tm_mon + 1, tmIn.tm_mday,
+			tmIn.tm_hour, tmIn.tm_min, tmIn.tm_sec, nCh + 1);
+		stInRes.nChannel = nCh + 1;
+		safe_strcpy(stInRes.szCallerNum, sizeof(stInRes.szCallerNum), szAni);
+		safe_strcpy(stInRes.szCalleeNum, sizeof(stInRes.szCalleeNum), szDnis);
+
+		nFaxRet = Process_InBoundFax(pline, szDnis, szAni, &stInRes);
+
+		stInRes.nResult      = nFaxRet;
+		stInRes.nDurationSec = (int)(time(NULL) - tInStart);
+		Brkt_GetFaxResult(pline->phBTLine, &pline->hBrktFaxRes,
+			&stInRes.nEcm, stInRes.szFormat, stInRes.szSpeed,
+			stInRes.szMediaType, szCallStateStr);
+		FaxSock_NotifyInbound(&stInRes);
 	}
 
 	Process_BrktRessult(pline);
@@ -2365,7 +2384,7 @@ int Process_OutBoundFax(struct channel* pline,
 
 
 
-int Process_InBoundFax(struct channel * pline, char* pszDnis, char* pszANI)
+int Process_InBoundFax(struct channel * pline, char* pszDnis, char* pszANI, struct InFaxResult* pInRes)
 {
 	char* pszFuncName = "Process_InBoundFax";
 
@@ -2412,6 +2431,10 @@ int Process_InBoundFax(struct channel * pline, char* pszDnis, char* pszANI)
 			snprintf(str, sizeof(str), "Brkt_IncommingCallReject() ");
 			printandlog(nCh, pszFuncName, BRKT_SIP_APICALL, str);
 		}
+		if (pInRes) {
+			pInRes->nErrCode = UNALOCATE_NUM;
+			safe_strcpy(pInRes->szErrMsg, sizeof(pInRes->szErrMsg), "REJECTED_DID");
+		}
 		return(RCVFAX_ERROR);
 	}
 //////////////////////////////////////////////////////
@@ -2424,6 +2447,12 @@ int Process_InBoundFax(struct channel * pline, char* pszDnis, char* pszANI)
 	if(nRet == ANSWERCALL_ERR) {
 		snprintf(str, sizeof(str), "Brkt_AnswerCall() { szErrMsg=(%s) }", szErrMsg);
 		printandlog(nCh, pszFuncName, BRKT_SIP_APIERR, str);
+		if (pInRes) {
+			pInRes->nIsdnCause = nIsdnCause;
+			pInRes->nSipCause  = nSipCause;
+			pInRes->nErrCode   = ANSWERCALL_ERR;
+			safe_strcpy(pInRes->szErrMsg, sizeof(pInRes->szErrMsg), szErrMsg);
+		}
 		return(RCVFAX_ERROR);
 	}
 	snprintf(str, sizeof(str), "Brkt_AnswerCall() { Call Answered : call connected }");
@@ -2472,9 +2501,36 @@ int Process_InBoundFax(struct channel * pline, char* pszDnis, char* pszANI)
 	snprintf(szRcvTiffName, sizeof(szRcvTiffName), "%s/Brkt_Rcv_%03d_%s_%s_%s.tif",
 		g_pszRcvFaxDir, nCh, pszDnis, pszANI, szCurTime);
 
+	if (pInRes) {
+		snprintf(pInRes->szFaxId, sizeof(pInRes->szFaxId), "%04d%02d%02d%02d%02d%02d_CH%02d",
+			tm_now.tm_year + 1900, tm_now.tm_mon + 1, tm_now.tm_mday,
+			tm_now.tm_hour, tm_now.tm_min, tm_now.tm_sec, nCh + 1);
+		safe_strcpy(pInRes->szTiffFile, sizeof(pInRes->szTiffFile), szRcvTiffName);
+	}
+
+	int nRcvdPagesInit = 0;
+	nRcvdPages = nRcvdPagesInit;
 	memset(szFaxHangup, 0x00, sizeof(szFaxHangup));
 	memset(szErrMsg, 0x00, sizeof(szErrMsg));
 	nRet = ReceiveFax( pline, szRcvTiffName, nEcmUseYN, pszLocalId, szRemoteFaxId, sizeof(szRemoteFaxId), &nRcvdPages);
+	if (pInRes) {
+		pInRes->nRcvdPages = (nRcvdPages > 0) ? nRcvdPages : pline->hBrktFaxRes.number_of_pages;
+		safe_strcpy(pInRes->szRemoteId, sizeof(pInRes->szRemoteId), szRemoteFaxId);
+		if (nRet == RCVFAX_COMPLITE) {
+			pInRes->nErrCode = 0;
+			safe_strcpy(pInRes->szErrMsg, sizeof(pInRes->szErrMsg), "OK");
+		} else if (nRet == RCVFAX_PARTIAL) {
+			pInRes->nErrCode = 1;
+			safe_strcpy(pInRes->szErrMsg, sizeof(pInRes->szErrMsg), "RCVFAX_PARTIAL");
+		} else {
+			pInRes->nErrCode = pline->hBrktFax.res.line_status;
+			if (pline->hBrktFax.res.line_status != 0) {
+				safe_strcpy(pInRes->szT30Hangup, sizeof(pInRes->szT30Hangup),
+					Brkt_GetT30HangupCode(pline->hBrktFax.res.line_status, FAX_DIR_IN));
+			}
+			safe_strcpy(pInRes->szErrMsg, sizeof(pInRes->szErrMsg), "RCVFAX_ERROR");
+		}
+	}
 	if(nRet == RCVFAX_ERROR) {
 		snprintf(str, sizeof(str), "ReceiveFax() { szRemoteFaxId=(%s) }", szRemoteFaxId);
 		printandlog(nCh, pszFuncName, BRKT_FAX_APIERR, str);

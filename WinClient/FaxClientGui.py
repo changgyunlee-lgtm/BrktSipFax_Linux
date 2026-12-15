@@ -84,6 +84,7 @@ class SmartFaxManagerApp:
         }
         self.stats = {
             "total": 0,
+            "inbound": 0,
             "success": 0,
             "partial": 0,
             "fail": 0,
@@ -470,20 +471,21 @@ class SmartFaxManagerApp:
         wrap = tk.Frame(parent, bg=BG_CARD)
         wrap.pack(fill="both", expand=True)
 
-        cols = ("fax_id", "callee", "status", "attempt", "recovered", "ch", "pages", "remote_id", "media_speed", "duration", "detail")
+        cols = ("dir", "fax_id", "callee", "status", "attempt", "recovered", "ch", "pages", "remote_id", "media_speed", "duration", "detail")
         tree = ttk.Treeview(wrap, columns=cols, show="headings", style="Dark.Treeview", height=8)
         headers = {
+            "dir":         ("구분", 50),
             "fax_id":      ("Fax Session ID", 130),
-            "callee":      ("수신번호", 105),
-            "status":      ("상태", 85),
-            "attempt":     ("시도(성공여부)", 98),
-            "recovered":   ("복구", 42),
-            "ch":          ("CH", 38),
-            "pages":       ("페이지", 62),
-            "remote_id":   ("상대방 CSI", 105),
-            "media_speed": ("미디어 / 속도 / ECM", 155),
-            "duration":    ("소요(초)", 58),
-            "detail":      ("상세 결과 / 실패 사유", 250),
+            "callee":      ("상대/착신번호", 115),
+            "status":      ("상태", 80),
+            "attempt":     ("시도(성공여부)", 92),
+            "recovered":   ("복구", 40),
+            "ch":          ("CH", 36),
+            "pages":       ("페이지", 58),
+            "remote_id":   ("상대방 CSI", 100),
+            "media_speed": ("미디어 / 속도 / ECM", 150),
+            "duration":    ("소요(초)", 55),
+            "detail":      ("상세 결과 / 수신파일 / 실패 사유", 250),
         }
         for col, (text, width) in headers.items():
             tree.heading(col, text=text)
@@ -496,6 +498,7 @@ class SmartFaxManagerApp:
 
         tree.tag_configure("QUEUED",   foreground="#60a5fa")
         tree.tag_configure("SUCCESS",  foreground="#4ade80")
+        tree.tag_configure("INBOUND",  foreground="#38bdf8")
         tree.tag_configure("PARTIAL",  foreground="#fbbf24")
         tree.tag_configure("FAIL",     foreground="#f87171")
         tree.tag_configure("REJECTED", foreground="#f87171")
@@ -619,7 +622,7 @@ class SmartFaxManagerApp:
         rate = int((suc * 100) / tot) if tot > 0 else 0
 
         self.kpi_widgets["total"]["val"].configure(text=f"{tot:,}건")
-        self.kpi_widgets["total"]["sub"].configure(text=f"대기/진행 {self.stats['queued']}건")
+        self.kpi_widgets["total"]["sub"].configure(text=f"대기 {self.stats['queued']}건 · 수신 {self.stats['inbound']}건")
 
         self.kpi_widgets["success"]["val"].configure(text=f"{suc:,}건")
         self.kpi_widgets["success"]["sub"].configure(text=f"성공률 {rate}%")
@@ -914,18 +917,20 @@ class SmartFaxManagerApp:
             self.stats["queued"] += 1
             self.channel_states[1] = {"state": "Sending", "fax_id": fax_id, "start_ts": time.time()}
             self._upsert_row(
-                fax_id, callee, "REQ_SENT", "1차 요청", "", "", f"start:{start_page}", "", "", "", tiff_file, "QUEUED"
+                "송신", fax_id, callee, "REQ_SENT", "1차 요청", "", "", f"start:{start_page}", "", "", "", tiff_file, "QUEUED"
             )
             self._push_event(ACCENT_BLUE, "↗", f"발송 요청 ({callee})")
             self._redraw_kpis()
             self._redraw_channels()
             self._redraw_gauge()
 
-    def _upsert_row(self, fax_id, callee, status, attempt, recovered, ch, pages, remote_id, media_speed, duration, detail, tag):
+    def _upsert_row(self, direction, fax_id, callee, status, attempt, recovered, ch, pages, remote_id, media_speed, duration, detail, tag):
         if fax_id in self.row_map and callee == "":
-            callee = self.row_map[fax_id]["values"][1]
+            callee = self.row_map[fax_id]["values"][2]
+        if fax_id in self.row_map and direction == "":
+            direction = self.row_map[fax_id]["values"][0]
 
-        values = (fax_id, callee, status, attempt, recovered, ch, pages, remote_id, media_speed, duration, detail)
+        values = (direction, fax_id, callee, status, attempt, recovered, ch, pages, remote_id, media_speed, duration, detail)
         if fax_id in self.row_map:
             self.row_map[fax_id]["values"] = values
             self.row_map[fax_id]["tag"] = tag
@@ -993,7 +998,76 @@ class SmartFaxManagerApp:
                 self.channel_states[1] = {"state": "Error", "fax_id": fax_id, "start_ts": None}
                 self._push_event(ACCENT_RED, "!", f"접수 거부 ({err_msg})")
 
-            self._upsert_row(fax_id, "", status, attempt_txt, "", "", "", "", "", "", detail, tag)
+            self._upsert_row("송신", fax_id, "", status, attempt_txt, "", "", "", "", "", "", detail, tag)
+            self._redraw_kpis()
+            self._redraw_channels()
+            self._redraw_gauge()
+            return
+
+        if msg_type == "INBOUND":
+            fax_id = str(data.get("fax_id", ""))
+            result = str(data.get("result", "FAIL"))
+            is_rec = int(data.get("recovered", 0))
+            recovered = "Y" if is_rec else ""
+            ch_num = int(data.get("channel", 0) or 0)
+            ch = str(ch_num) if ch_num > 0 else "-"
+            caller = str(data.get("caller_num", ""))
+            callee = str(data.get("callee_num", ""))
+            peer = f"{caller}→{callee}" if caller and callee else (caller or callee)
+            rcvd_p = int(data.get("rcvd_pages", 0) or 0)
+            pages = f"{rcvd_p}p"
+            remote_id = str(data.get("remote_id", ""))
+            tiff_file = str(data.get("tiff_file", ""))
+            media = str(data.get("media_type", ""))
+            speed = str(data.get("speed", ""))
+            ecm = data.get("ecm", 0)
+            fmt = str(data.get("format", ""))
+            media_speed = " / ".join([x for x in (media, speed, fmt, f"ECM:{ecm}" if ecm else "") if x])
+            duration = str(data.get("duration_sec", 0))
+
+            err_code = data.get("err_code", 0)
+            err_msg = str(data.get("err_msg", ""))
+            sip_cause = data.get("sip_cause", 0)
+            t30_hangup = str(data.get("t30_hangup", ""))
+
+            detail_parts = []
+            if tiff_file:
+                detail_parts.append(tiff_file)
+            if result != "SUCCESS":
+                if err_msg:
+                    detail_parts.append(f"[{err_code}] {err_msg}" if err_code else err_msg)
+                if sip_cause:
+                    detail_parts.append(f"SIP:{sip_cause}")
+                if t30_hangup:
+                    detail_parts.append(t30_hangup)
+            detail = " | ".join(detail_parts)
+
+            self.stats["total"] += 1
+            self.stats["inbound"] += 1
+            if is_rec:
+                self.stats["recovered"] += 1
+
+            if result == "SUCCESS":
+                self.stats["success"] += 1
+                attempt_txt = "수신 성공"
+                ev_col, ev_b, tag, ch_st = ACCENT_CYAN, "↙", "INBOUND", "Success"
+            elif result == "PARTIAL":
+                self.stats["partial"] += 1
+                attempt_txt = "부분 수신"
+                ev_col, ev_b, tag, ch_st = ACCENT_AMBER, "↙", "PARTIAL", "Error"
+            else:
+                self.stats["fail"] += 1
+                attempt_txt = "수신 실패"
+                ev_col, ev_b, tag, ch_st = ACCENT_RED, "↙", "FAIL", "Error"
+
+            if 1 <= ch_num <= 6:
+                self.channel_states[ch_num] = {"state": ch_st, "fax_id": fax_id, "start_ts": None}
+
+            prefix = "[복구] " if is_rec else ""
+            self._push_event(ev_col, ev_b, f"{prefix}수신 {result} (CH{ch_num:02d}, {pages}, {caller or remote_id})")
+            self._upsert_row(
+                "수신", fax_id, peer, result, attempt_txt, recovered, ch, pages, remote_id, media_speed, duration, detail, tag
+            )
             self._redraw_kpis()
             self._redraw_channels()
             self._redraw_gauge()
@@ -1071,7 +1145,7 @@ class SmartFaxManagerApp:
                 short_reason = err_msg[:28] if err_msg else result
                 self._push_event(ev_col, ev_b, f"{prefix}{result} ({attempt_n}/{max_att}차: {short_reason})")
             self._upsert_row(
-                fax_id, "", result, attempt_txt, recovered, ch, pages, remote_id, media_speed, duration, detail,
+                "송신", fax_id, "", result, attempt_txt, recovered, ch, pages, remote_id, media_speed, duration, detail,
                 result if result in ("SUCCESS", "PARTIAL", "FAIL") else "FAIL"
             )
             self._redraw_kpis()

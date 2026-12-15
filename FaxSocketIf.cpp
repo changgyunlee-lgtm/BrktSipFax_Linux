@@ -831,3 +831,83 @@ int FaxSock_GetMaxAttempts(void)
 {
 	return 1 + g_nRetryMaxCount;
 }
+
+static void BuildInboundJson(const struct InFaxResult* pRes, char* pszOut, size_t nOutSize)
+{
+	if (!pRes || !pszOut || nOutSize == 0) {
+		return;
+	}
+
+	char szEscFaxId[128];
+	char szEscCaller[256];
+	char szEscCallee[256];
+	char szEscTiff[512];
+	char szEscRemote[256];
+	char szEscMedia[128];
+	char szEscSpeed[128];
+	char szEscFmt[64];
+	char szEscHangup[512];
+	char szEscErr[512];
+
+	JsonEscape(pRes->szFaxId,     szEscFaxId,  sizeof(szEscFaxId));
+	JsonEscape(pRes->szCallerNum, szEscCaller, sizeof(szEscCaller));
+	JsonEscape(pRes->szCalleeNum, szEscCallee, sizeof(szEscCallee));
+	JsonEscape(pRes->szTiffFile,  szEscTiff,   sizeof(szEscTiff));
+	JsonEscape(pRes->szRemoteId,  szEscRemote, sizeof(szEscRemote));
+	JsonEscape(pRes->szMediaType, szEscMedia,  sizeof(szEscMedia));
+	JsonEscape(pRes->szSpeed,     szEscSpeed,  sizeof(szEscSpeed));
+	JsonEscape(pRes->szFormat,    szEscFmt,    sizeof(szEscFmt));
+	JsonEscape(pRes->szT30Hangup, szEscHangup, sizeof(szEscHangup));
+	JsonEscape(pRes->szErrMsg,    szEscErr,    sizeof(szEscErr));
+
+	const char* pszResStr = "FAIL";
+	if (pRes->nResult == RCVFAX_COMPLITE)     pszResStr = "SUCCESS";
+	else if (pRes->nResult == RCVFAX_PARTIAL) pszResStr = "PARTIAL";
+
+	snprintf(pszOut, nOutSize,
+		"{\"type\":\"INBOUND\",\"fax_id\":\"%s\",\"channel\":%d,\"result\":\"%s\","
+		"\"recovered\":%d,\"caller_num\":\"%s\",\"callee_num\":\"%s\","
+		"\"tiff_file\":\"%s\",\"rcvd_pages\":%d,"
+		"\"remote_id\":\"%s\",\"media_type\":\"%s\",\"speed\":\"%s\","
+		"\"ecm\":%d,\"format\":\"%s\",\"isdn_cause\":%d,\"sip_cause\":%d,"
+		"\"t30_hangup\":\"%s\",\"err_code\":%d,\"err_msg\":\"%s\",\"duration_sec\":%d}\n",
+		szEscFaxId, pRes->nChannel, pszResStr,
+		pRes->nRecovered, szEscCaller, szEscCallee,
+		szEscTiff, pRes->nRcvdPages,
+		szEscRemote, szEscMedia, szEscSpeed,
+		pRes->nEcm, szEscFmt, pRes->nIsdnCause, pRes->nSipCause,
+		szEscHangup, pRes->nErrCode, szEscErr, pRes->nDurationSec);
+}
+
+void FaxSock_NotifyInbound(const struct InFaxResult* pResult)
+{
+	const char* pszFuncName = "FaxSock_NotifyInbound";
+	char str[MAX_STRING_SIZE];
+	if (!pResult) return;
+
+	char szJson[4096];
+	BuildInboundJson(pResult, szJson, sizeof(szJson));
+
+	int nSentOk = 0;
+	pthread_mutex_lock(&g_csClientSock);
+	if (g_nActiveClient >= 0) {
+		if (SendAll(g_nActiveClient, szJson, strlen(szJson)) == 0) {
+			nSentOk = 1;
+		}
+	}
+	pthread_mutex_unlock(&g_csClientSock);
+
+	if (!nSentOk) {
+		struct InFaxResult stPending = *pResult;
+		stPending.nRecovered = 1;
+		BuildInboundJson(&stPending, szJson, sizeof(szJson));
+		Recovery_AppendPendingResult(szJson);
+		snprintf(str, sizeof(str), "Client unavailable -> saved INBOUND to pending_results.jsonl { fax_id=(%s), result=(%d), pages=(%d) }",
+			pResult->szFaxId, pResult->nResult, pResult->nRcvdPages);
+		printandlog(ALL_DEVICES, pszFuncName, BRKT_SIP_MISC, str);
+	} else {
+		snprintf(str, sizeof(str), "Sent async INBOUND to client { fax_id=(%s), result=(%d), pages=(%d), file=(%s) }",
+			pResult->szFaxId, pResult->nResult, pResult->nRcvdPages, pResult->szTiffFile);
+		printandlog(ALL_DEVICES, pszFuncName, USER_INFO, str);
+	}
+}

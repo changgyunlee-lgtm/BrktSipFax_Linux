@@ -41,6 +41,28 @@ struct OutFaxResult {
 	int    nDurationSec;
 };
 
+struct InFaxResult {
+	char   szFaxId[64];       // 수신 세션 ID (YYYYMMDDHHMMSS_CHxx)
+	int    nChannel;          // 1-based channel number
+	int    nResult;           // 0: SUCCESS, 1: PARTIAL, -1: FAIL
+	int    nRecovered;        // 0: 실시간 수신, 1: 미접속 중 수신 후 재접속 시 복구 통보
+	char   szCallerNum[128];  // 발신자 번호 (ANI)
+	char   szCalleeNum[128];  // 착신 번호 (DNIS)
+	char   szTiffFile[256];   // 저장된 수신 TIFF 경로
+	int    nRcvdPages;        // 수신 완료 페이지 수
+	char   szRemoteId[128];   // 상대방 CSI
+	char   szMediaType[64];
+	char   szSpeed[64];
+	int    nEcm;
+	char   szFormat[32];
+	int    nIsdnCause;
+	int    nSipCause;
+	char   szT30Hangup[256];
+	int    nErrCode;
+	char   szErrMsg[256];
+	int    nDurationSec;
+};
+
 // 소켓 인터페이스 초기화 + 기동 시 미완료/미전송 오류 기록 복구 + 수신 스레드 시작
 int  FaxSock_Init(int nListenPort, const char* pszRecoveryDir,
 	int nRetryMaxCount = FAX_SOCK_DEFAULT_RETRIES,
@@ -60,6 +82,9 @@ int  FaxSock_ScheduleRetry(const struct OutFaxJob* pJob, int nDelaySec, const ch
 
 // 발신 완료 시 inflight 기록 제거 후 클라이언트로 JSON 결과 전송 (미접속/전송실패 시 pending 파일에 저장)
 void FaxSock_CompleteJob(const struct OutFaxJob* pJob, const struct OutFaxResult* pResult);
+
+// 수신 완료 시 클라이언트로 JSON 수신 결과(INBOUND) 전송 (미접속/전송실패 시 pending 파일에 저장)
+void FaxSock_NotifyInbound(const struct InFaxResult* pResult);
 
 // 최대 허용 시도 횟수(1 + RetryMaxCount) 반환
 int  FaxSock_GetMaxAttempts(void);
