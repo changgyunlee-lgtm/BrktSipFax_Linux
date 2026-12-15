@@ -71,6 +71,8 @@ char* pszLocalId = "voicecommBrkt Ip-Fax";
 char* pszTiffName = "multi.tif";
 char* pszDestNum = "0321234567@192.168.0.33";
 char* pszMyTelNum = "028641234@192.168.0.81";
+char  g_szLocalIp[64] = "192.168.0.81";
+int   g_bLocalIpFromArg = 0;
 
 
 
@@ -209,10 +211,43 @@ void CreateDir(char* Path);
 
 
 
-int main(void)
+static void PrintUsage(const char* pszProg)
+{
+	printf("Usage: %s [local_ip | -i <local_ip> | --local-ip <local_ip>]\n", pszProg ? pszProg : "./tfax");
+	printf("  Example: %s 192.168.0.81\n", pszProg ? pszProg : "./tfax");
+	printf("  Example: %s -i 192.168.0.81\n", pszProg ? pszProg : "./tfax");
+}
+
+int main(int argc, char* argv[])
 {
 	char str[MAX_STRING_SIZE];
-	char* pszFuncName = "Main";
+	const char* pszFuncName = "Main";
+
+	// 실행 아규먼트에서 로컬 IP 파싱 (예: ./tfax 192.168.0.81 또는 ./tfax -i 192.168.0.81)
+	const char* pszArgIp = NULL;
+	for (int i = 1; i < argc; i++) {
+		if (strcmp(argv[i], "-h") == 0 || strcmp(argv[i], "--help") == 0) {
+			PrintUsage(argv[0]);
+			return 0;
+		}
+		else if ((strcmp(argv[i], "-i") == 0 || strcmp(argv[i], "--local-ip") == 0) && (i + 1) < argc) {
+			pszArgIp = argv[++i];
+		}
+		else if (argv[i][0] != '-') {
+			pszArgIp = argv[i];
+		}
+	}
+
+	if (pszArgIp != NULL) {
+		struct in_addr tmpAddr;
+		if (inet_pton(AF_INET, pszArgIp, &tmpAddr) != 1) {
+			fprintf(stderr, "Invalid local IPv4 address: %s\n", pszArgIp);
+			PrintUsage(argv[0]);
+			return 1;
+		}
+		safe_strcpy(g_szLocalIp, sizeof(g_szLocalIp), pszArgIp);
+		g_bLocalIpFromArg = 1;
+	}
 
 	
 	SleepMs(2 * 1000);
@@ -243,7 +278,8 @@ int main(void)
 		snprintf(g_stPort[nCh].szFaxDevName, sizeof(g_stPort[nCh].szFaxDevName), "BrktCh%03d", nCh+1);
 	}
 
-	snprintf(str, sizeof(str), "\n\n\n!!!! Brkt SR140 IP Fax Start !!!!\n\n");
+	snprintf(str, sizeof(str), "\n\n\n!!!! Brkt SR140 IP Fax Start (LocalIP=%s, FromArg=%d) !!!!\n\n",
+		g_szLocalIp, g_bLocalIpFromArg);
 	printandlog(ALL_DEVICES, pszFuncName, USER_INFO, str);
 
 #if(USE_BRKT_DEBUG == YES)
@@ -612,16 +648,18 @@ void* BrktIpGWStateChkTh(void* pParam)
 
 	char str[MAX_STRING_SIZE];
 	char szMyCfg[MAX_SIZE_128];
-	char szLocalIp[64] = "192.168.0.81";
+	char szLocalIp[64];
 	unsigned int nCSeq = 1;
 
-	GetPrivateProfileString("INFO", "MyFaxNum", pszMyTelNum, szMyCfg, sizeof(szMyCfg), g_pszDir);
-	char* pAt = strchr(szMyCfg, '@');
-	if (pAt && *(pAt + 1) != '\0') {
-		strncpy(szLocalIp, pAt + 1, sizeof(szLocalIp) - 1);
-		szLocalIp[sizeof(szLocalIp) - 1] = '\0';
-		char* pColon = strchr(szLocalIp, ':');
-		if (pColon) *pColon = '\0';
+	safe_strcpy(szLocalIp, sizeof(szLocalIp), g_szLocalIp);
+	if (!g_bLocalIpFromArg) {
+		GetPrivateProfileString("INFO", "MyFaxNum", pszMyTelNum, szMyCfg, sizeof(szMyCfg), g_pszDir);
+		char* pAt = strchr(szMyCfg, '@');
+		if (pAt && *(pAt + 1) != '\0') {
+			safe_strcpy(szLocalIp, sizeof(szLocalIp), pAt + 1);
+			char* pColon = strchr(szLocalIp, ':');
+			if (pColon) *pColon = '\0';
+		}
 	}
 
 	int sock = socket(AF_INET, SOCK_DGRAM, 0);
@@ -1097,19 +1135,31 @@ void dowork(struct channel* pline)
 			stSockRes.nChannel = nCh + 1;
 			stSockRes.nResult  = SENDFAX_ERROR;
 
-			// 발신자 번호에 '@로컬IP'가 없으면 TestData.cfg의 기본 로컬IP를 결합
+			// 발신자 번호에 '@로컬IP'가 없으면 실행 인자(g_szLocalIp) 또는 TestData.cfg의 기본 로컬IP를 결합
 			if (strchr(stSockJob.szCallerNum, '@') != NULL) {
 				safe_strcpy(szMyFaxNum, sizeof(szMyFaxNum), stSockJob.szCallerNum);
 			} else {
 				const char* pAt = strchr(szMyFaxNum, '@');
 				char szLocalHost[64];
-				safe_strcpy(szLocalHost, sizeof(szLocalHost), (pAt && *(pAt + 1)) ? (pAt + 1) : "192.168.0.81");
+				if (g_bLocalIpFromArg) {
+					safe_strcpy(szLocalHost, sizeof(szLocalHost), g_szLocalIp);
+				} else {
+					safe_strcpy(szLocalHost, sizeof(szLocalHost), (pAt && *(pAt + 1)) ? (pAt + 1) : g_szLocalIp);
+				}
 				snprintf(szMyFaxNum, sizeof(szMyFaxNum), "%s@%s", stSockJob.szCallerNum, szLocalHost);
 			}
 
 			safe_strcpy(szDestNum, sizeof(szDestNum), stSockJob.szCalleeNum);
 			safe_strcpy(szTiffName, sizeof(szTiffName), stSockJob.szTiffFile);
 			nStartPageForSend = (stSockJob.nStartPage >= 1) ? stSockJob.nStartPage : 1;
+		}
+		else if (g_bLocalIpFromArg) {
+			// TestData.cfg 발신 시에도 실행 인자 로컬 IP가 지정되었으면 @로컬IP를 덮어쓴다
+			char szUserPart[MAX_SIZE_64];
+			safe_strcpy(szUserPart, sizeof(szUserPart), szMyFaxNum);
+			char* pAt = strchr(szUserPart, '@');
+			if (pAt) { *pAt = '\0'; }
+			snprintf(szMyFaxNum, sizeof(szMyFaxNum), "%s@%s", szUserPart, g_szLocalIp);
 		}
 
 		// DestNum에 '@GW_IP'가 없으면 [GATEWAYS] 중 살아있는(UP) GW를 라운드로빈으로 자동 선택
@@ -1130,6 +1180,8 @@ void dowork(struct channel* pline)
 			}
 
 			char szFullDest[MAX_SIZE_128];
+			memset(szFullDest, 0x00, sizeof(szFullDest));
+			
 			if (nGwPort == 5060) {
 				snprintf(szFullDest, sizeof(szFullDest), "%s@%s", szDestNum, szGwIp);
 			} else {

@@ -91,6 +91,12 @@ make clean && make
    - `Config/UserSetParm.cfg`: `[T30_PARAMS]` (`Enable = 1`일 때 송수신 채널에 동적 적용)
 3. **프로그램 실행**:
    ```bash
+   # 로컬 IP를 실행 아규먼트로 지정 (권장)
+   ./tfax 192.168.0.81
+   # 또는 옵션 형식
+   ./tfax -i 192.168.0.81
+
+   # 아규먼트 생략 시 Config/TestData.cfg의 MyFaxNum(@IP) 또는 기본값(192.168.0.81) 사용
    ./tfax
    ```
    - 수신된 팩스 파일은 `./RcvTif/`에 저장됩니다.
