@@ -3,8 +3,9 @@
 
 #include <time.h>
 
-#define FAX_SOCK_MAX_QUEUE      1024
-#define FAX_SOCK_MAX_RETRIES    3
+#define FAX_SOCK_MAX_QUEUE          1024
+#define FAX_SOCK_DEFAULT_RETRIES    3
+#define FAX_SOCK_DEFAULT_RETRY_SEC  180   // 기본 재시도 간격: 3분 (180초)
 
 struct OutFaxJob {
 	char   szFaxId[64];
@@ -14,6 +15,7 @@ struct OutFaxJob {
 	int    nStartPage;
 	int    nRetryCount;
 	time_t tQueuedAt;
+	time_t tNextTryAt;        // 0이면 즉시 실행, >0이면 해당 시각 이후 재실행
 };
 
 struct OutFaxResult {
@@ -37,16 +39,21 @@ struct OutFaxResult {
 };
 
 // 소켓 인터페이스 초기화 + 기동 시 미완료/미전송 오류 기록 복구 + 수신 스레드 시작
-int  FaxSock_Init(int nListenPort, const char* pszRecoveryDir);
+int  FaxSock_Init(int nListenPort, const char* pszRecoveryDir,
+	int nRetryMaxCount = FAX_SOCK_DEFAULT_RETRIES,
+	int nRetryIntervalSec = FAX_SOCK_DEFAULT_RETRY_SEC);
 
 // 소켓 인터페이스 정상 종료 (스레드 join + 리소스 정리)
 void FaxSock_Shutdown(void);
 
-// 채널 스레드가 발신 큐에서 작업 1건을 꺼냄 (성공: 1, 큐 비어있음: 0)
+// 채널 스레드가 실행 가능한(tNextTryAt <= now) 작업 1건을 꺼냄 (성공: 1, 없음: 0)
 int  FaxSock_PopJob(struct OutFaxJob* pOutJob);
 
-// Glare(DIAL_CALL_COLLISION) 등 일시 충돌 시 재시도 큐에 재삽입 (성공: 1, 재시도 초과/실패: 0)
+// Glare(DIAL_CALL_COLLISION) 등 일시 충돌 시 즉시 재시도 큐에 재삽입 (성공: 1, 초과/실패: 0)
 int  FaxSock_RequeueJob(const struct OutFaxJob* pJob);
+
+// 발신 실패 시 일정 간격(nDelaySec < 0이면 TestData.cfg 설정값, 기본 180초) 후 재시도 예약 (성공: 1, 횟수 초과: 0)
+int  FaxSock_ScheduleRetry(const struct OutFaxJob* pJob, int nDelaySec, const char* pszReason);
 
 // 발신 완료 시 inflight 기록 제거 후 클라이언트로 JSON 결과 전송 (미접속/전송실패 시 pending 파일에 저장)
 void FaxSock_CompleteJob(const struct OutFaxJob* pJob, const struct OutFaxResult* pResult);

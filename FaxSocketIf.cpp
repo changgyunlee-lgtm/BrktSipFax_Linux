@@ -26,12 +26,12 @@ static pthread_mutex_t g_csRecovery   = PTHREAD_MUTEX_INITIALIZER;
 static pthread_mutex_t g_csClientSock = PTHREAD_MUTEX_INITIALIZER;
 
 static struct OutFaxJob g_stJobQueue[FAX_SOCK_MAX_QUEUE];
-static int g_nQueueHead  = 0;
-static int g_nQueueTail  = 0;
 static int g_nQueueCount = 0;
 
-static int g_nListenPort   = 9100;
-static int g_nListenFd     = -1;
+static int g_nListenPort       = 9100;
+static int g_nRetryMaxCount    = FAX_SOCK_DEFAULT_RETRIES;
+static int g_nRetryIntervalSec = FAX_SOCK_DEFAULT_RETRY_SEC;
+static int g_nListenFd         = -1;
 static int g_nActiveClient = -1;
 static int g_bServerRunning = 0;
 static pthread_t g_hSockServerTh;
@@ -480,6 +480,7 @@ static void HandleClientLine(int nClientFd, const char* pszLine)
 	stJob.nStartPage  = JsonGetInt(pszLine, "start_page", 1);
 	stJob.nRetryCount = 0;
 	stJob.tQueuedAt   = time(NULL);
+	stJob.tNextTryAt  = 0; // 신규 소켓 요청은 즉시 실행
 
 	// 필수 입력값 및 파일 경로 검증
 	if (stJob.szFaxId[0] == '\0' || stJob.szCallerNum[0] == '\0' ||
@@ -500,16 +501,14 @@ static void HandleClientLine(int nClientFd, const char* pszLine)
 		return;
 	}
 
-	// 큐에 삽입
+	// 큐에 삽입 (tNextTryAt=0 -> 즉시 실행 대상)
 	pthread_mutex_lock(&g_csJobQueue);
 	if (g_nQueueCount >= FAX_SOCK_MAX_QUEUE) {
 		pthread_mutex_unlock(&g_csJobQueue);
 		SendAck(nClientFd, stJob.szFaxId, "REJECTED", -7, "Outbound job queue is full");
 		return;
 	}
-	g_stJobQueue[g_nQueueTail] = stJob;
-	g_nQueueTail = (g_nQueueTail + 1) % FAX_SOCK_MAX_QUEUE;
-	g_nQueueCount++;
+	g_stJobQueue[g_nQueueCount++] = stJob;
 	pthread_mutex_unlock(&g_csJobQueue);
 
 	// 비정상 종료 복구를 위해 inflight 저널에 기록
@@ -673,10 +672,16 @@ static void* FaxSockServerTh(void* pParam)
 	return NULL;
 }
 
-int FaxSock_Init(int nListenPort, const char* pszRecoveryDir)
+int FaxSock_Init(int nListenPort, const char* pszRecoveryDir, int nRetryMaxCount, int nRetryIntervalSec)
 {
 	if (nListenPort > 0 && nListenPort <= 65535) {
 		g_nListenPort = nListenPort;
+	}
+	if (nRetryMaxCount >= 0) {
+		g_nRetryMaxCount = nRetryMaxCount;
+	}
+	if (nRetryIntervalSec > 0) {
+		g_nRetryIntervalSec = nRetryIntervalSec;
 	}
 	if (pszRecoveryDir && pszRecoveryDir[0] != '\0') {
 		safe_strcpy(g_szRecoveryDir, sizeof(g_szRecoveryDir), pszRecoveryDir);
@@ -716,24 +721,40 @@ int FaxSock_PopJob(struct OutFaxJob* pOutJob)
 {
 	if (!pOutJob) return 0;
 
+	time_t tNow = time(NULL);
 	pthread_mutex_lock(&g_csJobQueue);
-	if (g_nQueueCount <= 0) {
-		pthread_mutex_unlock(&g_csJobQueue);
-		return 0;
+	for (int i = 0; i < g_nQueueCount; i++) {
+		if (g_stJobQueue[i].tNextTryAt == 0 || g_stJobQueue[i].tNextTryAt <= tNow) {
+			*pOutJob = g_stJobQueue[i];
+			if (i < g_nQueueCount - 1) {
+				memmove(&g_stJobQueue[i], &g_stJobQueue[i + 1],
+					(size_t)(g_nQueueCount - 1 - i) * sizeof(struct OutFaxJob));
+			}
+			g_nQueueCount--;
+			pthread_mutex_unlock(&g_csJobQueue);
+			return 1;
+		}
 	}
-	*pOutJob = g_stJobQueue[g_nQueueHead];
-	g_nQueueHead = (g_nQueueHead + 1) % FAX_SOCK_MAX_QUEUE;
-	g_nQueueCount--;
 	pthread_mutex_unlock(&g_csJobQueue);
-	return 1;
+	return 0;
 }
 
 int FaxSock_RequeueJob(const struct OutFaxJob* pJob)
 {
+	return FaxSock_ScheduleRetry(pJob, 0, "Glare/Collision immediate retry");
+}
+
+int FaxSock_ScheduleRetry(const struct OutFaxJob* pJob, int nDelaySec, const char* pszReason)
+{
+	const char* pszFuncName = "FaxSock_ScheduleRetry";
+	char str[MAX_STRING_SIZE];
+
 	if (!pJob) return 0;
-	if (pJob->nRetryCount >= FAX_SOCK_MAX_RETRIES) {
+	if (pJob->nRetryCount >= g_nRetryMaxCount) {
 		return 0;
 	}
+
+	int nActualDelay = (nDelaySec >= 0) ? nDelaySec : g_nRetryIntervalSec;
 
 	pthread_mutex_lock(&g_csJobQueue);
 	if (g_nQueueCount >= FAX_SOCK_MAX_QUEUE) {
@@ -742,10 +763,26 @@ int FaxSock_RequeueJob(const struct OutFaxJob* pJob)
 	}
 	struct OutFaxJob stRetry = *pJob;
 	stRetry.nRetryCount++;
-	g_stJobQueue[g_nQueueTail] = stRetry;
-	g_nQueueTail = (g_nQueueTail + 1) % FAX_SOCK_MAX_QUEUE;
-	g_nQueueCount++;
+	stRetry.tNextTryAt = (nActualDelay > 0) ? (time(NULL) + nActualDelay) : 0;
+	g_stJobQueue[g_nQueueCount++] = stRetry;
 	pthread_mutex_unlock(&g_csJobQueue);
+
+	snprintf(str, sizeof(str), "Scheduled retry { fax_id=(%s), retry=(%d/%d), delay=(%ds), reason=(%s) }",
+		stRetry.szFaxId, stRetry.nRetryCount, g_nRetryMaxCount, nActualDelay, pszReason ? pszReason : "");
+	printandlog(ALL_DEVICES, pszFuncName, BRKT_SIP_MISC, str);
+
+	// 클라이언트가 접속 중이면 재시도 대기 상태(RETRY_WAIT)를 비동기로 알림
+	int nCliFd = -1;
+	pthread_mutex_lock(&g_csClientSock);
+	nCliFd = g_nActiveClient;
+	pthread_mutex_unlock(&g_csClientSock);
+	if (nCliFd >= 0) {
+		char szMsg[256];
+		snprintf(szMsg, sizeof(szMsg), "Retry %d/%d scheduled in %ds (%s)",
+			stRetry.nRetryCount, g_nRetryMaxCount, nActualDelay, pszReason ? pszReason : "SEND_FAIL");
+		SendAck(nCliFd, stRetry.szFaxId, "RETRY_WAIT", 0, szMsg);
+	}
+
 	return 1;
 }
 

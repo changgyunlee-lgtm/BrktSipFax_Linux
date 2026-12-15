@@ -379,12 +379,18 @@ int main(int argc, char* argv[])
 
 	int nSockEnable = GetPrivateProfileInt("SOCKET", "Enable", 1, g_pszDir);
 	if (nSockEnable) {
-		int nSockPort = GetPrivateProfileInt("SOCKET", "ListenPort", 9100, g_pszDir);
+		int nSockPort       = GetPrivateProfileInt("SOCKET", "ListenPort", 9100, g_pszDir);
+		int nRetryMaxCount  = GetPrivateProfileInt("SOCKET", "RetryMaxCount", FAX_SOCK_DEFAULT_RETRIES, g_pszDir);
+		int nRetryInterval  = GetPrivateProfileInt("SOCKET", "RetryIntervalSec", FAX_SOCK_DEFAULT_RETRY_SEC, g_pszDir);
 		char szRecoveryDir[256];
 		GetPrivateProfileString("SOCKET", "RecoveryDir", "./Recovery", szRecoveryDir, sizeof(szRecoveryDir), g_pszDir);
-		if (FaxSock_Init(nSockPort, szRecoveryDir) < 0) {
+		if (FaxSock_Init(nSockPort, szRecoveryDir, nRetryMaxCount, nRetryInterval) < 0) {
 			snprintf(str, sizeof(str), "FaxSock_Init(port=%d, dir=%s) failed", nSockPort, szRecoveryDir);
 			printandlog(ALL_DEVICES, pszFuncName, BRKT_SIP_APIERR, str);
+		} else {
+			snprintf(str, sizeof(str), "FaxSock_Init OK { port=(%d), recovery=(%s), retryMax=(%d), retryInterval=(%ds) }",
+				nSockPort, szRecoveryDir, nRetryMaxCount, nRetryInterval);
+			printandlog(ALL_DEVICES, pszFuncName, USER_INFO, str);
 		}
 	}
 
@@ -1243,10 +1249,12 @@ void dowork(struct channel* pline)
 				snprintf(str, sizeof(str), "No active (UP) VoIP Gateway available for DestNum=(%s)", szDestNum);
 				printandlog(nCh, pszFuncName, BRKT_SIP_APIERR, str);
 				if (bIsSocketJob) {
-					stSockRes.nErrCode = -10;
-					safe_strcpy(stSockRes.szErrMsg, sizeof(stSockRes.szErrMsg), "No active (UP) VoIP Gateway available");
-					stSockRes.nDurationSec = (int)(time(NULL) - tCallStart);
-					FaxSock_CompleteJob(&stSockJob, &stSockRes);
+					if (!FaxSock_ScheduleRetry(&stSockJob, -1, "No active VoIP Gateway")) {
+						stSockRes.nErrCode = -10;
+						safe_strcpy(stSockRes.szErrMsg, sizeof(stSockRes.szErrMsg), "No active (UP) VoIP Gateway available");
+						stSockRes.nDurationSec = (int)(time(NULL) - tCallStart);
+						FaxSock_CompleteJob(&stSockJob, &stSockRes);
+					}
 				}
 				return;
 			}
@@ -1278,6 +1286,11 @@ void dowork(struct channel* pline)
 		if (bIsSocketJob) {
 			if (bCallCollision && FaxSock_RequeueJob(&stSockJob)) {
 				snprintf(str, sizeof(str), "Socket job requeued on DIAL_CALL_COLLISION { fax_id=(%s), retry=(%d) }",
+					stSockJob.szFaxId, stSockJob.nRetryCount + 1);
+				printandlog(nCh, pszFuncName, BRKT_SIP_MISC, str);
+			} else if (nFaxRet == SENDFAX_ERROR && FaxSock_ScheduleRetry(&stSockJob, -1,
+				(stSockRes.szErrMsg[0] != '\0') ? stSockRes.szErrMsg : "SENDFAX_ERROR")) {
+				snprintf(str, sizeof(str), "Socket job scheduled for delayed retry { fax_id=(%s), next_retry=(%d) }",
 					stSockJob.szFaxId, stSockJob.nRetryCount + 1);
 				printandlog(nCh, pszFuncName, BRKT_SIP_MISC, str);
 			} else {

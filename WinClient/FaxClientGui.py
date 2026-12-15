@@ -971,17 +971,25 @@ class SmartFaxManagerApp:
             status = str(data.get("status", "UNKNOWN"))
             err_code = data.get("err_code", 0)
             err_msg = str(data.get("err_msg", ""))
-            detail = "접수 완료" if status == "QUEUED" else f"[{err_code}] {err_msg}"
-            if status != "QUEUED":
+            if status == "QUEUED":
+                detail = "접수 완료"
+                tag = "QUEUED"
+                self._push_event(ACCENT_BLUE_L, "A", f"발송 큐 접수 ({fax_id[-6:]})")
+            elif status == "RETRY_WAIT":
+                detail = err_msg
+                tag = "PARTIAL"
+                self.channel_states[1] = {"state": "Idle", "fax_id": "", "start_ts": None}
+                self._push_event(ACCENT_AMBER, "R", f"재시도 대기 ({fax_id[-6:]})")
+            else:
+                detail = f"[{err_code}] {err_msg}"
+                tag = "REJECTED"
                 if self.stats["queued"] > 0:
                     self.stats["queued"] -= 1
                 self.stats["fail"] += 1
                 self.channel_states[1] = {"state": "Error", "fax_id": fax_id, "start_ts": None}
                 self._push_event(ACCENT_RED, "!", f"접수 거부 ({err_msg})")
-            else:
-                self._push_event(ACCENT_BLUE_L, "A", f"발송 큐 접수 ({fax_id[-6:]})")
 
-            self._upsert_row(fax_id, "", status, "", "", "", "", "", "", detail, status if status in ("QUEUED", "REJECTED") else "FAIL")
+            self._upsert_row(fax_id, "", status, "", "", "", "", "", "", detail, tag)
             self._redraw_kpis()
             self._redraw_channels()
             self._redraw_gauge()
