@@ -46,6 +46,8 @@ extern "C"
 #include <sys/socket.h>
 #include <netinet/in.h>
 #include <arpa/inet.h>
+#include <ifaddrs.h>
+#include <net/if.h>
 
 #include "linux_compat.h"
 #include "global_param.h"
@@ -211,6 +213,69 @@ void CreateDir(char* Path);
 
 
 
+// 입력받은 IPv4 주소가 현재 구동 중인 서버의 활성 NIC에 실제 할당되어 있는지 검증한다.
+static int IsLocalIpOnHost(const char* pszIp, char* pszMatchedIf, size_t nIfLen)
+{
+	if (!pszIp || pszIp[0] == '\0') {
+		return 0;
+	}
+	if (pszMatchedIf && nIfLen > 0) {
+		pszMatchedIf[0] = '\0';
+	}
+
+	struct ifaddrs* ifaddr = NULL;
+	if (getifaddrs(&ifaddr) != 0) {
+		return 0;
+	}
+
+	int nFound = 0;
+	for (struct ifaddrs* ifa = ifaddr; ifa != NULL; ifa = ifa->ifa_next) {
+		if (!ifa->ifa_addr || ifa->ifa_addr->sa_family != AF_INET) {
+			continue;
+		}
+		if (!(ifa->ifa_flags & IFF_UP)) {
+			continue;
+		}
+		char szHostIp[INET_ADDRSTRLEN];
+		struct sockaddr_in* sin = (struct sockaddr_in*)ifa->ifa_addr;
+		if (inet_ntop(AF_INET, &sin->sin_addr, szHostIp, sizeof(szHostIp)) != NULL) {
+			if (strcmp(szHostIp, pszIp) == 0) {
+				if (pszMatchedIf && nIfLen > 0 && ifa->ifa_name) {
+					safe_strcpy(pszMatchedIf, nIfLen, ifa->ifa_name);
+				}
+				nFound = 1;
+				break;
+			}
+		}
+	}
+
+	freeifaddrs(ifaddr);
+	return nFound;
+}
+
+static void PrintAvailableHostIps(void)
+{
+	struct ifaddrs* ifaddr = NULL;
+	if (getifaddrs(&ifaddr) != 0) {
+		return;
+	}
+	fprintf(stderr, "Available active IPv4 addresses on this server:\n");
+	for (struct ifaddrs* ifa = ifaddr; ifa != NULL; ifa = ifa->ifa_next) {
+		if (!ifa->ifa_addr || ifa->ifa_addr->sa_family != AF_INET) {
+			continue;
+		}
+		if (!(ifa->ifa_flags & IFF_UP)) {
+			continue;
+		}
+		char szHostIp[INET_ADDRSTRLEN];
+		struct sockaddr_in* sin = (struct sockaddr_in*)ifa->ifa_addr;
+		if (inet_ntop(AF_INET, &sin->sin_addr, szHostIp, sizeof(szHostIp)) != NULL) {
+			fprintf(stderr, "  - %-12s : %s\n", ifa->ifa_name ? ifa->ifa_name : "unknown", szHostIp);
+		}
+	}
+	freeifaddrs(ifaddr);
+}
+
 static void PrintUsage(const char* pszProg)
 {
 	printf("Usage: %s [local_ip | -i <local_ip> | --local-ip <local_ip>]\n", pszProg ? pszProg : "./tfax");
@@ -245,6 +310,13 @@ int main(int argc, char* argv[])
 			PrintUsage(argv[0]);
 			return 1;
 		}
+		char szMatchedIf[64];
+		if (!IsLocalIpOnHost(pszArgIp, szMatchedIf, sizeof(szMatchedIf))) {
+			fprintf(stderr, "Error: IP address '%s' is not assigned to any active interface on this server.\n", pszArgIp);
+			PrintAvailableHostIps();
+			return 1;
+		}
+		printf("Verified local IP: %s (interface: %s)\n", pszArgIp, szMatchedIf);
 		safe_strcpy(g_szLocalIp, sizeof(g_szLocalIp), pszArgIp);
 		g_bLocalIpFromArg = 1;
 	}
