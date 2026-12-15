@@ -479,10 +479,11 @@ static void HandleClientLine(int nClientFd, const char* pszLine)
 	JsonGetString(pszLine, "caller_num", stJob.szCallerNum, sizeof(stJob.szCallerNum));
 	JsonGetString(pszLine, "callee_num", stJob.szCalleeNum, sizeof(stJob.szCalleeNum));
 	JsonGetString(pszLine, "tiff_file",  stJob.szTiffFile,  sizeof(stJob.szTiffFile));
-	stJob.nStartPage  = JsonGetInt(pszLine, "start_page", 1);
-	stJob.nRetryCount = 0;
-	stJob.tQueuedAt   = time(NULL);
-	stJob.tNextTryAt  = 0; // 신규 소켓 요청은 즉시 실행
+	stJob.nStartPage      = JsonGetInt(pszLine, "start_page", 1);
+	stJob.nSentPagesTotal = 0;
+	stJob.nRetryCount     = 0;
+	stJob.tQueuedAt       = time(NULL);
+	stJob.tNextTryAt      = 0; // 신규 소켓 요청은 즉시 실행
 
 	// 필수 입력값 및 파일 경로 검증
 	if (stJob.szFaxId[0] == '\0' || stJob.szCallerNum[0] == '\0' ||
@@ -769,8 +770,8 @@ int FaxSock_ScheduleRetry(const struct OutFaxJob* pJob, int nDelaySec, const cha
 	g_stJobQueue[g_nQueueCount++] = stRetry;
 	pthread_mutex_unlock(&g_csJobQueue);
 
-	snprintf(str, sizeof(str), "Scheduled retry { fax_id=(%s), retry=(%d/%d), delay=(%ds), reason=(%s) }",
-		stRetry.szFaxId, stRetry.nRetryCount, g_nRetryMaxCount, nActualDelay, pszReason ? pszReason : "");
+	snprintf(str, sizeof(str), "Scheduled retry { fax_id=(%s), retry=(%d/%d), next_start_page=(%d), sent_so_far=(%d), delay=(%ds), reason=(%s) }",
+		stRetry.szFaxId, stRetry.nRetryCount, g_nRetryMaxCount, stRetry.nStartPage, stRetry.nSentPagesTotal, nActualDelay, pszReason ? pszReason : "");
 	printandlog(ALL_DEVICES, pszFuncName, BRKT_SIP_MISC, str);
 
 	// 클라이언트가 접속 중이면 재시도 대기 상태(RETRY_WAIT)를 비동기로 알림
@@ -780,8 +781,8 @@ int FaxSock_ScheduleRetry(const struct OutFaxJob* pJob, int nDelaySec, const cha
 	pthread_mutex_unlock(&g_csClientSock);
 	if (nCliFd >= 0) {
 		char szMsg[256];
-		snprintf(szMsg, sizeof(szMsg), "Retry %d/%d scheduled in %ds (%s)",
-			stRetry.nRetryCount, g_nRetryMaxCount, nActualDelay, pszReason ? pszReason : "SEND_FAIL");
+		snprintf(szMsg, sizeof(szMsg), "Retry %d/%d in %ds (from p.%d: %s)",
+			stRetry.nRetryCount, g_nRetryMaxCount, nActualDelay, stRetry.nStartPage, pszReason ? pszReason : "SEND_FAIL");
 		SendAck(nCliFd, stRetry.szFaxId, "RETRY_WAIT", 0, szMsg);
 	}
 

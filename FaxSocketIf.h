@@ -13,6 +13,7 @@ struct OutFaxJob {
 	char   szCalleeNum[128];
 	char   szTiffFile[256];
 	int    nStartPage;
+	int    nSentPagesTotal;   // 멀티페이지 부분성공 재전송 시 누적 성공 페이지 수
 	int    nRetryCount;
 	time_t tQueuedAt;
 	time_t tNextTryAt;        // 0이면 즉시 실행, >0이면 해당 시각 이후 재실행

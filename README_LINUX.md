@@ -45,7 +45,7 @@ Windows VS2010 프로젝트(`BrktSipFax_windows_20240320`)를 **Rocky Linux 9.x 
 7. **비동기 TCP JSON 발신 인터페이스 및 장애 복구 후처리 (`FaxSocketIf.h` / `FaxSocketIf.cpp`)**
    - `Config/TestData.cfg` `[SOCKET]` 설정(`ListenPort = 9100`, `RecoveryDir = ./Recovery`, `RetryMaxCount = 3`, `RetryIntervalSec = 180`)으로 비동기 TCP 서버를 구동합니다.
    - `\n` 구분 JSON(NDJSON)으로 `REQ`(`fax_id`, `caller_num`, `callee_num`, `tiff_file`, `start_page`)를 수신해 즉시 `ACK`를 회신하고 즉시 발신을 시도합니다.
-   - **실패 시 지연 재시도**: 발신 실패 시 `RetryIntervalSec`(기본 180초 = 3분) 간격으로 최대 `RetryMaxCount`(기본 3회)까지 자동 재시도하며(대기 중에도 신규 소켓 요청은 막히지 않고 즉시 실행), 재시도 대기 중 클라이언트에 `ACK (status: RETRY_WAIT)`를 통지합니다.
+   - **실패 시 지연 재시도 및 멀티페이지 이어보내기**: 발신 실패 시 `RetryIntervalSec`(기본 180초 = 3분) 간격으로 최대 `RetryMaxCount`(기본 3회)까지 자동 재시도하며(대기 중에도 신규 소켓 요청은 막히지 않고 즉시 실행), 멀티페이지 일부 성공(`SENDFAX_PARTIAL`) 시 성공한 다음 페이지(`start_page + sent_pages`)부터 자동으로 이어서 전송하고 누적 성공 페이지 수를 합산 보고합니다.
    - **장애/종료 복구**: 접수된 건은 `Recovery/inflight_jobs.jsonl`에 기록(`fsync`)되며, 프로그램 비정상 종료 후 재기동 시 미완료 건을 `FAIL (INTERRUPTED_BY_RESTART, recovered:1)`로 `Recovery/pending_results.jsonl`에 자동 전환합니다. 클라이언트 재접속 시(또는 `{"type":"SYNC"}` 요청 시) 미전송/복구 결과를 모두 자동 재전송하여 후처리 업데이트를 보장합니다.
 
 ---

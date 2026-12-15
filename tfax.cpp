@@ -1329,16 +1329,41 @@ void dowork(struct channel* pline)
 			bIsSocketJob ? &stSockRes : NULL, &bCallCollision);
 
 		if (bIsSocketJob) {
+			int nThisSent  = stSockRes.nSentPages;
+			int nCumulSent = stSockJob.nSentPagesTotal + nThisSent;
+			stSockRes.nSentPages = nCumulSent;
+
+			int bScheduledRetry = 0;
 			if (bCallCollision && FaxSock_RequeueJob(&stSockJob)) {
 				snprintf(str, sizeof(str), "Socket job requeued on DIAL_CALL_COLLISION { fax_id=(%s), retry=(%d) }",
 					stSockJob.szFaxId, stSockJob.nRetryCount + 1);
 				printandlog(nCh, pszFuncName, BRKT_SIP_MISC, str);
+				bScheduledRetry = 1;
+			} else if (nFaxRet == SENDFAX_PARTIAL && nThisSent > 0 &&
+				stSockRes.nTotalPages > 0 && (stSockJob.nStartPage + nThisSent) <= stSockRes.nTotalPages) {
+				// 멀티페이지 일부 전송 성공 후 실패 -> 성공한 페이지 다음부터 재전송 예약
+				struct OutFaxJob stResumeJob = stSockJob;
+				stResumeJob.nStartPage      = stSockJob.nStartPage + nThisSent;
+				stResumeJob.nSentPagesTotal = nCumulSent;
+				char szResumeReason[256];
+				snprintf(szResumeReason, sizeof(szResumeReason), "Partial %d/%dp sent -> resume from p.%d (%.140s)",
+					nCumulSent, stSockRes.nTotalPages, stResumeJob.nStartPage,
+					(stSockRes.szErrMsg[0] != '\0') ? stSockRes.szErrMsg : "SENDFAX_PARTIAL");
+				if (FaxSock_ScheduleRetry(&stResumeJob, -1, szResumeReason)) {
+					snprintf(str, sizeof(str), "Partial fax scheduled to resume from page %d/%d { fax_id=(%s), retry=(%d) }",
+						stResumeJob.nStartPage, stSockRes.nTotalPages, stResumeJob.szFaxId, stResumeJob.nRetryCount + 1);
+					printandlog(nCh, pszFuncName, BRKT_SIP_MISC, str);
+					bScheduledRetry = 1;
+				}
 			} else if (nFaxRet == SENDFAX_ERROR && FaxSock_ScheduleRetry(&stSockJob, -1,
 				(stSockRes.szErrMsg[0] != '\0') ? stSockRes.szErrMsg : "SENDFAX_ERROR")) {
 				snprintf(str, sizeof(str), "Socket job scheduled for delayed retry { fax_id=(%s), next_retry=(%d) }",
 					stSockJob.szFaxId, stSockJob.nRetryCount + 1);
 				printandlog(nCh, pszFuncName, BRKT_SIP_MISC, str);
-			} else {
+				bScheduledRetry = 1;
+			}
+
+			if (!bScheduledRetry) {
 				stSockRes.nResult      = nFaxRet;
 				stSockRes.nDurationSec = (int)(time(NULL) - tCallStart);
 				Brkt_GetFaxResult(pline->phBTLine, &pline->hBrktFaxRes,
