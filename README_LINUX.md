@@ -88,7 +88,7 @@ make clean && make
      -f /usr/sys/brooktrout/boston/fw -D
    ```
 2. **설정 파일 확인**:
-   - `Config/TestData.cfg`: `[INFO]`, `[GATEWAYS]`, `[MAKECALL]`(`FLAG = 1` 설정 시 자동 발신 후 `0` 복원)
+   - `Config/TestData.cfg`: `[INFO]` (`OutPrefix`: 목적지 `@` 앞 번호가 7자리 초과 시 외부 발신 Prefix 자동 부착), `[GATEWAYS]`, `[MAKECALL]`, `[SOCKET]` (`RetryMaxCount`, `RetryIntervalSec`)
    - `Config/UserSetParm.cfg`: `[T30_PARAMS]` (`Enable = 1`일 때 송수신 채널에 동적 적용)
 3. **프로그램 실행**:
    ```bash

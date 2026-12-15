@@ -583,6 +583,46 @@ int SelectActiveGateway(char* pszOutIp, int nIpBufSize, int* pnOutPort)
 	return nSelected;
 }
 
+// 목적지 번호(@ 앞부분) 길이가 7자리 초과이고 Config/TestData.cfg [INFO] OutPrefix가 설정되어 있으면 Prefix를 부착한다.
+static void ApplyOutPrefix(int nCh, char* pszDestNum, size_t nDestSize)
+{
+	const char* pszFuncName = "ApplyOutPrefix";
+	char str[MAX_STRING_SIZE];
+	char szPrefix[32];
+
+	if (!pszDestNum || nDestSize == 0 || pszDestNum[0] == '\0') {
+		return;
+	}
+
+	GetPrivateProfileString("INFO", "OutPrefix", "", szPrefix, sizeof(szPrefix), g_pszDir);
+	if (szPrefix[0] == '\0') {
+		return;
+	}
+
+	const char* pAt = strchr(pszDestNum, '@');
+	size_t nNumLen = pAt ? (size_t)(pAt - pszDestNum) : strlen(pszDestNum);
+
+	// 7자리 이하(내선 등)는 Prefix 미부착
+	if (nNumLen <= 7) {
+		return;
+	}
+
+	// 이미 동일한 Prefix로 시작하면 중복 부착 방지
+	size_t nPrefixLen = strlen(szPrefix);
+	if (nNumLen >= nPrefixLen && strncmp(pszDestNum, szPrefix, nPrefixLen) == 0) {
+		return;
+	}
+
+	char szOrig[MAX_SIZE_128];
+	char szNew[MAX_SIZE_256];
+	safe_strcpy(szOrig, sizeof(szOrig), pszDestNum);
+	snprintf(szNew, sizeof(szNew), "%s%s", szPrefix, szOrig);
+	safe_strcpy(pszDestNum, nDestSize, szNew);
+
+	snprintf(str, sizeof(str), "Applied OutPrefix=(%s): (%s) -> (%s)", szPrefix, szOrig, pszDestNum);
+	printandlog(nCh, pszFuncName, USER_INFO, str);
+}
+
 // Config/UserSetParm.cfg에서 T.30 파라미터를 읽어 BfvFaxT30Params()로 적용한다.
 static unsigned ParseBitRateMacro(int nBps)
 {
@@ -1239,6 +1279,9 @@ void dowork(struct channel* pline)
 			if (pAt) { *pAt = '\0'; }
 			snprintf(szMyFaxNum, sizeof(szMyFaxNum), "%s@%s", szUserPart, g_szLocalIp);
 		}
+
+		// 외부 발신 Prefix 적용 (@ 앞 번호 길이가 7자리 초과이고 OutPrefix가 설정된 경우)
+		ApplyOutPrefix(nCh, szDestNum, sizeof(szDestNum));
 
 		// DestNum에 '@GW_IP'가 없으면 [GATEWAYS] 중 살아있는(UP) GW를 라운드로빈으로 자동 선택
 		if (strchr(szDestNum, '@') == NULL) {
