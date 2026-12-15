@@ -22,6 +22,8 @@ struct OutFaxResult {
 	char   szFaxId[64];
 	int    nChannel;          // 1-based channel number (0 if recovery)
 	int    nResult;           // 0: SUCCESS, 1: PARTIAL, -1: FAIL
+	int    nAttempt;          // 현재/최종 시도 회차 (1-based: 1 = 최초 시도, 2 = 1차 재시도...)
+	int    nMaxAttempts;      // 최대 허용 시도 횟수 (1 + RetryMaxCount)
 	int    nRecovered;        // 0: normal, 1: recovered/replayed after restart or disconnect
 	int    nTotalPages;
 	int    nSentPages;
@@ -57,5 +59,8 @@ int  FaxSock_ScheduleRetry(const struct OutFaxJob* pJob, int nDelaySec, const ch
 
 // 발신 완료 시 inflight 기록 제거 후 클라이언트로 JSON 결과 전송 (미접속/전송실패 시 pending 파일에 저장)
 void FaxSock_CompleteJob(const struct OutFaxJob* pJob, const struct OutFaxResult* pResult);
+
+// 최대 허용 시도 횟수(1 + RetryMaxCount) 반환
+int  FaxSock_GetMaxAttempts(void);
 
 #endif /* _FAX_SOCKET_IF_H_ */

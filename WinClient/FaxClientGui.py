@@ -470,19 +470,20 @@ class SmartFaxManagerApp:
         wrap = tk.Frame(parent, bg=BG_CARD)
         wrap.pack(fill="both", expand=True)
 
-        cols = ("fax_id", "callee", "status", "recovered", "ch", "pages", "remote_id", "media_speed", "duration", "detail")
+        cols = ("fax_id", "callee", "status", "attempt", "recovered", "ch", "pages", "remote_id", "media_speed", "duration", "detail")
         tree = ttk.Treeview(wrap, columns=cols, show="headings", style="Dark.Treeview", height=8)
         headers = {
-            "fax_id":      ("Fax Session ID", 135),
-            "callee":      ("수신번호", 110),
-            "status":      ("상태", 88),
-            "recovered":   ("복구", 46),
-            "ch":          ("CH", 42),
-            "pages":       ("페이지", 68),
-            "remote_id":   ("상대방 CSI", 115),
-            "media_speed": ("미디어 / 속도 / ECM", 170),
-            "duration":    ("소요(초)", 65),
-            "detail":      ("상세 결과 / 오류 메시지", 230),
+            "fax_id":      ("Fax Session ID", 130),
+            "callee":      ("수신번호", 105),
+            "status":      ("상태", 85),
+            "attempt":     ("시도(성공여부)", 98),
+            "recovered":   ("복구", 42),
+            "ch":          ("CH", 38),
+            "pages":       ("페이지", 62),
+            "remote_id":   ("상대방 CSI", 105),
+            "media_speed": ("미디어 / 속도 / ECM", 155),
+            "duration":    ("소요(초)", 58),
+            "detail":      ("상세 결과 / 실패 사유", 250),
         }
         for col, (text, width) in headers.items():
             tree.heading(col, text=text)
@@ -913,18 +914,18 @@ class SmartFaxManagerApp:
             self.stats["queued"] += 1
             self.channel_states[1] = {"state": "Sending", "fax_id": fax_id, "start_ts": time.time()}
             self._upsert_row(
-                fax_id, callee, "REQ_SENT", "", "", f"start:{start_page}", "", "", "", tiff_file, "QUEUED"
+                fax_id, callee, "REQ_SENT", "1차 요청", "", "", f"start:{start_page}", "", "", "", tiff_file, "QUEUED"
             )
             self._push_event(ACCENT_BLUE, "↗", f"발송 요청 ({callee})")
             self._redraw_kpis()
             self._redraw_channels()
             self._redraw_gauge()
 
-    def _upsert_row(self, fax_id, callee, status, recovered, ch, pages, remote_id, media_speed, duration, detail, tag):
+    def _upsert_row(self, fax_id, callee, status, attempt, recovered, ch, pages, remote_id, media_speed, duration, detail, tag):
         if fax_id in self.row_map and callee == "":
             callee = self.row_map[fax_id]["values"][1]
 
-        values = (fax_id, callee, status, recovered, ch, pages, remote_id, media_speed, duration, detail)
+        values = (fax_id, callee, status, attempt, recovered, ch, pages, remote_id, media_speed, duration, detail)
         if fax_id in self.row_map:
             self.row_map[fax_id]["values"] = values
             self.row_map[fax_id]["tag"] = tag
@@ -972,15 +973,18 @@ class SmartFaxManagerApp:
             err_code = data.get("err_code", 0)
             err_msg = str(data.get("err_msg", ""))
             if status == "QUEUED":
+                attempt_txt = "1차 대기"
                 detail = "접수 완료"
                 tag = "QUEUED"
                 self._push_event(ACCENT_BLUE_L, "A", f"발송 큐 접수 ({fax_id[-6:]})")
             elif status == "RETRY_WAIT":
+                attempt_txt = "재시도 대기"
                 detail = err_msg
                 tag = "PARTIAL"
                 self.channel_states[1] = {"state": "Idle", "fax_id": "", "start_ts": None}
                 self._push_event(ACCENT_AMBER, "R", f"재시도 대기 ({fax_id[-6:]})")
             else:
+                attempt_txt = "거부"
                 detail = f"[{err_code}] {err_msg}"
                 tag = "REJECTED"
                 if self.stats["queued"] > 0:
@@ -989,7 +993,7 @@ class SmartFaxManagerApp:
                 self.channel_states[1] = {"state": "Error", "fax_id": fax_id, "start_ts": None}
                 self._push_event(ACCENT_RED, "!", f"접수 거부 ({err_msg})")
 
-            self._upsert_row(fax_id, "", status, "", "", "", "", "", "", detail, tag)
+            self._upsert_row(fax_id, "", status, attempt_txt, "", "", "", "", "", "", detail, tag)
             self._redraw_kpis()
             self._redraw_channels()
             self._redraw_gauge()
@@ -998,6 +1002,15 @@ class SmartFaxManagerApp:
         if msg_type == "RES":
             fax_id = str(data.get("fax_id", ""))
             result = str(data.get("result", "FAIL"))
+            attempt_n = int(data.get("attempt", 1) or 1)
+            max_att = int(data.get("max_attempts", 1) or 1)
+            if result == "SUCCESS":
+                attempt_txt = f"{attempt_n}/{max_att} 성공"
+            elif result == "PARTIAL":
+                attempt_txt = f"{attempt_n}/{max_att} 부분성공"
+            else:
+                attempt_txt = f"{attempt_n}/{max_att} 실패"
+
             is_rec = int(data.get("recovered", 0))
             recovered = "Y" if is_rec else ""
             ch_num = int(data.get("channel", 0) or 0)
@@ -1052,9 +1065,13 @@ class SmartFaxManagerApp:
                 self.channel_states[ch_num] = {"state": ch_st, "fax_id": fax_id, "start_ts": None}
 
             prefix = "[복구] " if is_rec else ""
-            self._push_event(ev_col, ev_b, f"{prefix}{result} (CH{ch_num:02d}, {pages}p)")
+            if result == "SUCCESS":
+                self._push_event(ev_col, ev_b, f"{prefix}성공 ({attempt_n}/{max_att}차, CH{ch_num:02d}, {pages}p)")
+            else:
+                short_reason = err_msg[:28] if err_msg else result
+                self._push_event(ev_col, ev_b, f"{prefix}{result} ({attempt_n}/{max_att}차: {short_reason})")
             self._upsert_row(
-                fax_id, "", result, recovered, ch, pages, remote_id, media_speed, duration, detail,
+                fax_id, "", result, attempt_txt, recovered, ch, pages, remote_id, media_speed, duration, detail,
                 result if result in ("SUCCESS", "PARTIAL", "FAIL") else "FAIL"
             )
             self._redraw_kpis()

@@ -156,7 +156,7 @@ void process_aoc BT_ARGS((BTLINE *lp));
 void process_call_info BT_ARGS((CALL_RES *call_res));
 
 
-int SendFax( struct channel* pline, char* pszTifImgName, int fEcmYN, char* pszLocalId, int nStartPageForSend, char* pszRemoteFaxId, const int nRemoteFaxIdLen, int* pnSentPages);
+int SendFax( struct channel* pline, char* pszTifImgName, int fEcmYN, char* pszLocalId, int nStartPageForSend, char* pszRemoteFaxId, const int nRemoteFaxIdLen, int* pnSentPages, char* pszOutErrMsg = NULL, const int nOutErrMsgLen = 0, char* pszOutHangup = NULL, const int nOutHangupLen = 0);
 //int ReceiveFax( BTLINE *lp, char* pszTifImgName, int fEcmYN, char* pszLocalId, char* pszRemoteFaxId, int* pnSentPageCnt, char* pszFaxHangup, char* pszErrMsg);
 int ReceiveFax( struct channel* pline, char* pszTifImgName, int fEcmYN, char* pszLocalId, char* pszRemoteFaxId, const int nRemoteFaxIdLen, int* pnSentPageCnt);
 void GetLineState(BTLINE *lp, INT8 pnLineState, char* pszLineStateName);
@@ -1250,8 +1250,10 @@ void dowork(struct channel* pline)
 
 		if (bIsSocketJob) {
 			safe_strcpy(stSockRes.szFaxId, sizeof(stSockRes.szFaxId), stSockJob.szFaxId);
-			stSockRes.nChannel = nCh + 1;
-			stSockRes.nResult  = SENDFAX_ERROR;
+			stSockRes.nChannel     = nCh + 1;
+			stSockRes.nResult      = SENDFAX_ERROR;
+			stSockRes.nAttempt     = stSockJob.nRetryCount + 1;
+			stSockRes.nMaxAttempts = FaxSock_GetMaxAttempts();
 
 			// 발신자 번호에 '@로컬IP'가 없으면 실행 인자(g_szLocalIp) 또는 TestData.cfg의 기본 로컬IP를 결합
 			if (strchr(stSockJob.szCallerNum, '@') != NULL) {
@@ -1539,7 +1541,7 @@ void process_aoc(BTLINE *lp)
 *	   EDITOR 		: CGLEE
 * MODIFY DATE 	    : 2024.01.26
 ****************************************************************/
-int SendFax( struct channel* pline, char* pszTifImgName, int fEcmYN, char* pszLocalId, int nStartPageForSend, char* pszRemoteFaxId, const int nRemoteFaxIdLen, int* pnSentPages)
+int SendFax( struct channel* pline, char* pszTifImgName, int fEcmYN, char* pszLocalId, int nStartPageForSend, char* pszRemoteFaxId, const int nRemoteFaxIdLen, int* pnSentPages, char* pszOutErrMsg, const int nOutErrMsgLen, char* pszOutHangup, const int nOutHangupLen)
 {
 	const char* pszFuncName = "SendFax";
 
@@ -1576,6 +1578,7 @@ int SendFax( struct channel* pline, char* pszTifImgName, int fEcmYN, char* pszLo
 	if(nPageCntOfTiff <=0 ) {
 		snprintf(str, sizeof(str), "GetPageCntOfTiff(%s) { szErrMsg=(%s) }", pszTifImgName, szErrMsg);
 		printandlog(nCh, pszFuncName, BRKT_FAX_APIERR, str);
+		if (pszOutErrMsg && nOutErrMsgLen > 0) { safe_strcpy(pszOutErrMsg, (size_t)nOutErrMsgLen, szErrMsg); }
 		return(SENDFAX_ERROR);
 	}
 	snprintf(str, sizeof(str), "Brkt_GetPageCntOfTiff() { nPageCntOfTiff=(%d), pszTifImgName=(%s) }", nPageCntOfTiff, pszTifImgName );
@@ -1587,6 +1590,7 @@ int SendFax( struct channel* pline, char* pszTifImgName, int fEcmYN, char* pszLo
 	if(!phFile) {
 		snprintf(str, sizeof(str), "Brkt_OpenTiff(%s) { szErrMsg=(%s) }", pszTifImgName, szErrMsg);
 		printandlog(nCh, pszFuncName, BRKT_FAX_APIERR, str);
+		if (pszOutErrMsg && nOutErrMsgLen > 0) { safe_strcpy(pszOutErrMsg, (size_t)nOutErrMsgLen, szErrMsg); }
 		return(SENDFAX_ERROR);
 	}
 	snprintf(str, sizeof(str), "Brkt_OpenTiff() { pszTifImgName=(%s), phFile=(%p) }", pszTifImgName, (void*)phFile );
@@ -1618,6 +1622,8 @@ int SendFax( struct channel* pline, char* pszTifImgName, int fEcmYN, char* pszLo
 	if(nRet < 0) {
 		snprintf(str, sizeof(str), "Brkt_FaxBeginSendTiff() { nBrktErrCode=(%d),  szErrMsg=(%s), szFaxHangup=(%s) }", nBrktErrCode, szErrMsg, szFaxHangup);
 		printandlog(nCh, pszFuncName, BRKT_FAX_APIERR, str);
+		if (pszOutErrMsg && nOutErrMsgLen > 0) { safe_strcpy(pszOutErrMsg, (size_t)nOutErrMsgLen, szErrMsg); }
+		if (pszOutHangup && nOutHangupLen > 0) { safe_strcpy(pszOutHangup, (size_t)nOutHangupLen, szFaxHangup); }
 
 		if(phFile) {
 			snprintf(str, sizeof(str), "Brkt_TiffFileClose() { phFile=(%p)}", (void*)phFile);
@@ -1681,6 +1687,8 @@ int SendFax( struct channel* pline, char* pszTifImgName, int fEcmYN, char* pszLo
 	if(nRet == SENDFAX_ERROR) {
 		snprintf(str, sizeof(str), "Brkt_SendFaxTiff() { nBrktErrCode=(%d), szErrMsg=(%s), szFaxHangup=(%s) }", nBrktErrCode, szErrMsg, szFaxHangup);
 		printandlog(nCh, pszFuncName, BRKT_FAX_APIERR, str);
+		if (pszOutErrMsg && nOutErrMsgLen > 0) { safe_strcpy(pszOutErrMsg, (size_t)nOutErrMsgLen, szErrMsg); }
+		if (pszOutHangup && nOutHangupLen > 0) { safe_strcpy(pszOutHangup, (size_t)nOutHangupLen, szFaxHangup); }
 	}
 	
 
@@ -2290,7 +2298,7 @@ int Process_OutBoundFax(struct channel* pline,
 
 	memset(szFaxHangup, 0x00, sizeof(szFaxHangup));
 	memset(szErrMsg, 0x00, sizeof(szErrMsg));
-	nRet = SendFax( pline, pszTiffName, nEcmUseYN, pszLocalId, nStartPageForSend, szRemoteFaxId, sizeof(szRemoteFaxId), &nSentPages);
+	nRet = SendFax( pline, pszTiffName, nEcmUseYN, pszLocalId, nStartPageForSend, szRemoteFaxId, sizeof(szRemoteFaxId), &nSentPages, szErrMsg, sizeof(szErrMsg), szFaxHangup, sizeof(szFaxHangup));
 	if (pOutRes) {
 		pOutRes->nTotalPages = nTotalPages;
 		pOutRes->nSentPages  = (nSentPages > 0) ? nSentPages : pline->hBrktFaxRes.number_of_pages;
@@ -2300,12 +2308,17 @@ int Process_OutBoundFax(struct channel* pline,
 			safe_strcpy(pOutRes->szErrMsg, sizeof(pOutRes->szErrMsg), "OK");
 		} else if (nRet == SENDFAX_PARTIAL) {
 			pOutRes->nErrCode = 1;
-			safe_strcpy(pOutRes->szErrMsg, sizeof(pOutRes->szErrMsg), "SENDFAX_PARTIAL");
+			safe_strcpy(pOutRes->szT30Hangup, sizeof(pOutRes->szT30Hangup), szFaxHangup);
+			safe_strcpy(pOutRes->szErrMsg, sizeof(pOutRes->szErrMsg), (szErrMsg[0] != '\0') ? szErrMsg : "SENDFAX_PARTIAL");
 		} else {
 			pOutRes->nErrCode = pline->hBrktFax.res.line_status;
-			safe_strcpy(pOutRes->szT30Hangup, sizeof(pOutRes->szT30Hangup),
-				Brkt_GetT30HangupCode(pline->hBrktFax.res.line_status, FAX_DIR_OUT));
-			safe_strcpy(pOutRes->szErrMsg, sizeof(pOutRes->szErrMsg), "SENDFAX_ERROR");
+			if (szFaxHangup[0] != '\0') {
+				safe_strcpy(pOutRes->szT30Hangup, sizeof(pOutRes->szT30Hangup), szFaxHangup);
+			} else if (pline->hBrktFax.res.line_status != 0) {
+				safe_strcpy(pOutRes->szT30Hangup, sizeof(pOutRes->szT30Hangup),
+					Brkt_GetT30HangupCode(pline->hBrktFax.res.line_status, FAX_DIR_OUT));
+			}
+			safe_strcpy(pOutRes->szErrMsg, sizeof(pOutRes->szErrMsg), (szErrMsg[0] != '\0') ? szErrMsg : "SENDFAX_ERROR");
 		}
 	}
 	if(nRet == SENDFAX_ERROR) {

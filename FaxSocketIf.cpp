@@ -182,11 +182,13 @@ static void BuildResultJson(const struct OutFaxResult* pRes, char* pszOut, size_
 
 	snprintf(pszOut, nOutSize,
 		"{\"type\":\"RES\",\"fax_id\":\"%s\",\"channel\":%d,\"result\":\"%s\","
+		"\"attempt\":%d,\"max_attempts\":%d,"
 		"\"recovered\":%d,\"total_pages\":%d,\"sent_pages\":%d,"
 		"\"remote_id\":\"%s\",\"media_type\":\"%s\",\"speed\":\"%s\","
 		"\"ecm\":%d,\"format\":\"%s\",\"isdn_cause\":%d,\"sip_cause\":%d,"
 		"\"t30_hangup\":\"%s\",\"err_code\":%d,\"err_msg\":\"%s\",\"duration_sec\":%d}\n",
 		szEscFaxId, pRes->nChannel, pszResStr,
+		pRes->nAttempt, pRes->nMaxAttempts,
 		pRes->nRecovered, pRes->nTotalPages, pRes->nSentPages,
 		szEscRemote, szEscMedia, szEscSpeed,
 		pRes->nEcm, szEscFmt, pRes->nIsdnCause, pRes->nSipCause,
@@ -814,12 +816,17 @@ void FaxSock_CompleteJob(const struct OutFaxJob* pJob, const struct OutFaxResult
 		stPending.nRecovered = 1;
 		BuildResultJson(&stPending, szResJson, sizeof(szResJson));
 		Recovery_AppendPendingResult(szResJson);
-		snprintf(str, sizeof(str), "Client unavailable -> saved RES to pending_results.jsonl { fax_id=(%s), result=(%d) }",
-			pResult->szFaxId, pResult->nResult);
+		snprintf(str, sizeof(str), "Client unavailable -> saved RES to pending_results.jsonl { fax_id=(%s), result=(%d), attempt=(%d/%d), reason=(%s) }",
+			pResult->szFaxId, pResult->nResult, pResult->nAttempt, pResult->nMaxAttempts, pResult->szErrMsg);
 		printandlog(ALL_DEVICES, pszFuncName, BRKT_SIP_MISC, str);
 	} else {
-		snprintf(str, sizeof(str), "Sent async RES to client { fax_id=(%s), result=(%d), sent_pages=(%d/%d) }",
-			pResult->szFaxId, pResult->nResult, pResult->nSentPages, pResult->nTotalPages);
+		snprintf(str, sizeof(str), "Sent async RES to client { fax_id=(%s), result=(%d), attempt=(%d/%d), sent_pages=(%d/%d), reason=(%s) }",
+			pResult->szFaxId, pResult->nResult, pResult->nAttempt, pResult->nMaxAttempts, pResult->nSentPages, pResult->nTotalPages, pResult->szErrMsg);
 		printandlog(ALL_DEVICES, pszFuncName, USER_INFO, str);
 	}
+}
+
+int FaxSock_GetMaxAttempts(void)
+{
+	return 1 + g_nRetryMaxCount;
 }
