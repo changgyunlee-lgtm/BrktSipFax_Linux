@@ -28,6 +28,7 @@ struct OutFaxResult {
 	int    nRecovered;        // 0: normal, 1: recovered/replayed after restart or disconnect
 	int    nTotalPages;
 	int    nSentPages;
+	char   szTiffFile[256];   // 송신 TIFF 파일명/경로
 	char   szRemoteId[128];
 	char   szMediaType[64];
 	char   szSpeed[64];

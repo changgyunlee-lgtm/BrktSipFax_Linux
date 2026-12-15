@@ -1271,6 +1271,7 @@ void dowork(struct channel* pline)
 
 			safe_strcpy(szDestNum, sizeof(szDestNum), stSockJob.szCalleeNum);
 			safe_strcpy(szTiffName, sizeof(szTiffName), stSockJob.szTiffFile);
+			safe_strcpy(stSockRes.szTiffFile, sizeof(stSockRes.szTiffFile), stSockJob.szTiffFile);
 			nStartPageForSend = (stSockJob.nStartPage >= 1) ? stSockJob.nStartPage : 1;
 		}
 		else if (g_bLocalIpFromArg) {

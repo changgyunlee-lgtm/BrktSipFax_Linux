@@ -9,6 +9,7 @@ Smart Fax Manager - Brooktrout SR140 Async TCP JSON Client (Windows Dark Dashboa
 """
 
 import json
+import os
 import queue
 import socket
 import threading
@@ -471,25 +472,26 @@ class SmartFaxManagerApp:
         wrap = tk.Frame(parent, bg=BG_CARD)
         wrap.pack(fill="both", expand=True)
 
-        cols = ("dir", "fax_id", "callee", "status", "attempt", "recovered", "ch", "pages", "remote_id", "media_speed", "duration", "detail")
+        cols = ("dir", "fax_id", "callee", "tiff", "status", "attempt", "recovered", "ch", "pages", "remote_id", "media_speed", "duration", "detail")
         tree = ttk.Treeview(wrap, columns=cols, show="headings", style="Dark.Treeview", height=8)
         headers = {
-            "dir":         ("구분", 50),
-            "fax_id":      ("Fax Session ID", 130),
-            "callee":      ("상대/착신번호", 115),
-            "status":      ("상태", 80),
-            "attempt":     ("시도(성공여부)", 92),
-            "recovered":   ("복구", 40),
-            "ch":          ("CH", 36),
-            "pages":       ("페이지", 58),
-            "remote_id":   ("상대방 CSI", 100),
-            "media_speed": ("미디어 / 속도 / ECM", 150),
-            "duration":    ("소요(초)", 55),
-            "detail":      ("상세 결과 / 수신파일 / 실패 사유", 250),
+            "dir":         ("구분", 46),
+            "fax_id":      ("Fax Session ID", 125),
+            "callee":      ("상대/착신번호", 110),
+            "tiff":        ("이미지 파일", 145),
+            "status":      ("상태", 76),
+            "attempt":     ("시도(성공여부)", 88),
+            "recovered":   ("복구", 38),
+            "ch":          ("CH", 34),
+            "pages":       ("페이지", 54),
+            "remote_id":   ("상대방 CSI", 95),
+            "media_speed": ("미디어 / 속도 / ECM", 140),
+            "duration":    ("소요(초)", 52),
+            "detail":      ("상세 결과 / 실패 사유", 210),
         }
         for col, (text, width) in headers.items():
             tree.heading(col, text=text)
-            tree.column(col, width=width, anchor="center" if col != "detail" else "w")
+            tree.column(col, width=width, anchor="center" if col not in ("detail", "tiff") else "w")
 
         vsb = ttk.Scrollbar(wrap, orient="vertical", command=tree.yview, style="Dark.Vertical.TScrollbar")
         tree.configure(yscrollcommand=vsb.set)
@@ -917,20 +919,24 @@ class SmartFaxManagerApp:
             self.stats["queued"] += 1
             self.channel_states[1] = {"state": "Sending", "fax_id": fax_id, "start_ts": time.time()}
             self._upsert_row(
-                "송신", fax_id, callee, "REQ_SENT", "1차 요청", "", "", f"start:{start_page}", "", "", "", tiff_file, "QUEUED"
+                "송신", fax_id, callee, os.path.basename(tiff_file), "REQ_SENT", "1차 요청", "", "", f"start:{start_page}", "", "", "", tiff_file, "QUEUED"
             )
             self._push_event(ACCENT_BLUE, "↗", f"발송 요청 ({callee})")
             self._redraw_kpis()
             self._redraw_channels()
             self._redraw_gauge()
 
-    def _upsert_row(self, direction, fax_id, callee, status, attempt, recovered, ch, pages, remote_id, media_speed, duration, detail, tag):
-        if fax_id in self.row_map and callee == "":
-            callee = self.row_map[fax_id]["values"][2]
-        if fax_id in self.row_map and direction == "":
-            direction = self.row_map[fax_id]["values"][0]
+    def _upsert_row(self, direction, fax_id, callee, tiff_name, status, attempt, recovered, ch, pages, remote_id, media_speed, duration, detail, tag):
+        if fax_id in self.row_map:
+            old = self.row_map[fax_id]["values"]
+            if direction == "":
+                direction = old[0]
+            if callee == "":
+                callee = old[2]
+            if tiff_name == "":
+                tiff_name = old[3]
 
-        values = (direction, fax_id, callee, status, attempt, recovered, ch, pages, remote_id, media_speed, duration, detail)
+        values = (direction, fax_id, callee, tiff_name, status, attempt, recovered, ch, pages, remote_id, media_speed, duration, detail)
         if fax_id in self.row_map:
             self.row_map[fax_id]["values"] = values
             self.row_map[fax_id]["tag"] = tag
@@ -998,7 +1004,7 @@ class SmartFaxManagerApp:
                 self.channel_states[1] = {"state": "Error", "fax_id": fax_id, "start_ts": None}
                 self._push_event(ACCENT_RED, "!", f"접수 거부 ({err_msg})")
 
-            self._upsert_row("송신", fax_id, "", status, attempt_txt, "", "", "", "", "", "", detail, tag)
+            self._upsert_row("송신", fax_id, "", "", status, attempt_txt, "", "", "", "", "", "", detail, tag)
             self._redraw_kpis()
             self._redraw_channels()
             self._redraw_gauge()
@@ -1066,7 +1072,7 @@ class SmartFaxManagerApp:
             prefix = "[복구] " if is_rec else ""
             self._push_event(ev_col, ev_b, f"{prefix}수신 {result} (CH{ch_num:02d}, {pages}, {caller or remote_id})")
             self._upsert_row(
-                "수신", fax_id, peer, result, attempt_txt, recovered, ch, pages, remote_id, media_speed, duration, detail, tag
+                "수신", fax_id, peer, os.path.basename(tiff_file), result, attempt_txt, recovered, ch, pages, remote_id, media_speed, duration, detail, tag
             )
             self._redraw_kpis()
             self._redraw_channels()
@@ -1144,8 +1150,10 @@ class SmartFaxManagerApp:
             else:
                 short_reason = err_msg[:28] if err_msg else result
                 self._push_event(ev_col, ev_b, f"{prefix}{result} ({attempt_n}/{max_att}차: {short_reason})")
+            tiff_file = str(data.get("tiff_file", ""))
+            tiff_name = os.path.basename(tiff_file) if tiff_file else ""
             self._upsert_row(
-                "송신", fax_id, "", result, attempt_txt, recovered, ch, pages, remote_id, media_speed, duration, detail,
+                "송신", fax_id, "", tiff_name, result, attempt_txt, recovered, ch, pages, remote_id, media_speed, duration, detail,
                 result if result in ("SUCCESS", "PARTIAL", "FAIL") else "FAIL"
             )
             self._redraw_kpis()

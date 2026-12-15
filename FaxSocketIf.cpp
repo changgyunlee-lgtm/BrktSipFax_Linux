@@ -161,6 +161,7 @@ static void BuildResultJson(const struct OutFaxResult* pRes, char* pszOut, size_
 	}
 
 	char szEscFaxId[128];
+	char szEscTiff[512];
 	char szEscRemote[256];
 	char szEscMedia[128];
 	char szEscSpeed[128];
@@ -169,6 +170,7 @@ static void BuildResultJson(const struct OutFaxResult* pRes, char* pszOut, size_
 	char szEscErr[512];
 
 	JsonEscape(pRes->szFaxId,     szEscFaxId,  sizeof(szEscFaxId));
+	JsonEscape(pRes->szTiffFile,  szEscTiff,   sizeof(szEscTiff));
 	JsonEscape(pRes->szRemoteId,  szEscRemote, sizeof(szEscRemote));
 	JsonEscape(pRes->szMediaType, szEscMedia,  sizeof(szEscMedia));
 	JsonEscape(pRes->szSpeed,     szEscSpeed,  sizeof(szEscSpeed));
@@ -183,13 +185,13 @@ static void BuildResultJson(const struct OutFaxResult* pRes, char* pszOut, size_
 	snprintf(pszOut, nOutSize,
 		"{\"type\":\"RES\",\"fax_id\":\"%s\",\"channel\":%d,\"result\":\"%s\","
 		"\"attempt\":%d,\"max_attempts\":%d,"
-		"\"recovered\":%d,\"total_pages\":%d,\"sent_pages\":%d,"
+		"\"recovered\":%d,\"tiff_file\":\"%s\",\"total_pages\":%d,\"sent_pages\":%d,"
 		"\"remote_id\":\"%s\",\"media_type\":\"%s\",\"speed\":\"%s\","
 		"\"ecm\":%d,\"format\":\"%s\",\"isdn_cause\":%d,\"sip_cause\":%d,"
 		"\"t30_hangup\":\"%s\",\"err_code\":%d,\"err_msg\":\"%s\",\"duration_sec\":%d}\n",
 		szEscFaxId, pRes->nChannel, pszResStr,
 		pRes->nAttempt, pRes->nMaxAttempts,
-		pRes->nRecovered, pRes->nTotalPages, pRes->nSentPages,
+		pRes->nRecovered, szEscTiff, pRes->nTotalPages, pRes->nSentPages,
 		szEscRemote, szEscMedia, szEscSpeed,
 		pRes->nEcm, szEscFmt, pRes->nIsdnCause, pRes->nSipCause,
 		szEscHangup, pRes->nErrCode, szEscErr, pRes->nDurationSec);
@@ -320,6 +322,7 @@ static void Recovery_ProcessOnStartup(void)
 			stRes.nResult    = SENDFAX_ERROR;
 			stRes.nRecovered = 1;
 			stRes.nErrCode   = -99;
+			JsonGetString(szLine, "tiff_file", stRes.szTiffFile, sizeof(stRes.szTiffFile));
 			safe_strcpy(stRes.szErrMsg, sizeof(stRes.szErrMsg), "INTERRUPTED_BY_RESTART");
 
 			char szResJson[3072];
